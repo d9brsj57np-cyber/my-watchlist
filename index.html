@@ -1,0 +1,3166 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#ed1c24" />
+  <meta name="description" content="TraktPulse — Offline-first Progressive Web App companion for Trakt API v2 with live OAuth, TMDB artwork, custom lists, D3 watch analytics, and one-click PWA deployment kit." />
+  <title>TraktPulse — Trakt Companion PWA</title>
+
+  <!-- Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    window.tailwind = window.tailwind || {};
+    window.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'] },
+          colors: {
+            trakt: {
+              red: '#ed1c24',
+              violet: '#7c3aed',
+              bg: '#0b0d13',
+              surface: '#131620',
+              elevated: '#1b1f2c',
+              border: '#272c3e'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- D3.js v7 for Watch Analytics Visualizations -->
+  <script src="https://d3js.org/d3.v7.min.js" defer></script>
+
+  <!-- Resilient utility styles, animations & iOS safe-area handling -->
+  <style>
+    html, body {
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .pb-safe { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+    .pt-safe { padding-top: max(0.5rem, env(safe-area-inset-top)); }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(18px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in { animation: fadeIn 0.25s ease-out both; }
+    .animate-slide-up { animation: slideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both; }
+    .poster-tmdb-img { animation: fadeIn 0.3s ease-out both; }
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-trakt-bg dark:text-slate-100 min-h-screen antialiased selection:bg-trakt-red selection:text-white">
+
+  <!-- App Shell -->
+  <div id="app-shell" class="min-h-screen flex flex-col">
+
+    <!-- Sticky Header -->
+    <header class="sticky top-0 z-40 border-b border-slate-200/80 dark:border-trakt-border/80 bg-white/85 dark:bg-trakt-bg/85 backdrop-blur-xl pt-safe">
+      <div class="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+
+        <!-- Brand -->
+        <button data-nav="home" class="flex items-center gap-2.5 shrink-0 focus:outline-none group" aria-label="TraktPulse Home">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-trakt-red to-rose-700 flex items-center justify-center shadow-lg shadow-trakt-red/25 group-hover:scale-105 transition-transform">
+            <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M8.5 12.2l2.4 2.4 4.8-5"></path>
+            </svg>
+          </div>
+          <div class="text-left leading-none hidden sm:block">
+            <span class="font-black text-base tracking-tight text-slate-900 dark:text-white">Trakt<span class="text-trakt-red">Pulse</span></span>
+            <span class="block text-[10px] font-semibold uppercase tracking-widest text-slate-400 mt-0.5">Companion PWA</span>
+          </div>
+        </button>
+
+        <!-- Search Input -->
+        <div class="flex-1 max-w-md relative">
+          <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="M21 21l-4.35-4.35"></path>
+          </svg>
+          <input
+            id="global-search-input"
+            type="search"
+            placeholder="Search shows, movies, genres... (/)"
+            aria-label="Search catalog"
+            class="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-trakt-surface border border-transparent focus:border-trakt-red focus:bg-white dark:focus:bg-trakt-elevated focus:outline-none text-slate-900 dark:text-white placeholder:text-slate-400 transition-colors"
+          />
+        </div>
+
+        <!-- Header Right Controls -->
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <!-- Connection / Offline Pill -->
+          <button id="btn-toggle-offline" title="Toggle simulated offline mode" class="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors">
+            <span id="status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="status-label">Online</span>
+          </button>
+
+          <!-- Install PWA Trigger -->
+          <button id="btn-header-install" class="px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-trakt-red to-trakt-violet text-white shadow-sm hover:opacity-90 transition-opacity flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12"></path>
+              <path d="M7 10l5 5 5-5"></path>
+              <path d="M5 20h14"></path>
+            </svg>
+            <span class="hidden sm:inline">Install</span>
+          </button>
+
+          <!-- Theme Toggle -->
+          <button id="btn-toggle-theme" class="p-2 rounded-xl bg-slate-100 dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border text-slate-600 dark:text-slate-300 hover:text-trakt-red transition-colors" aria-label="Toggle color theme">
+            <svg id="icon-theme-sun" class="w-4 h-4 hidden dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <svg id="icon-theme-moon" class="w-4 h-4 block dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Desktop Secondary Nav Strip -->
+      <nav aria-label="Primary navigation" class="hidden md:block border-t border-slate-200/60 dark:border-trakt-border/60 bg-slate-50/70 dark:bg-trakt-surface/50">
+        <div id="desktop-nav-strip" class="max-w-7xl mx-auto px-6 flex items-center gap-1 py-1.5 overflow-x-auto no-scrollbar">
+          <!-- Populated dynamically -->
+        </div>
+      </nav>
+    </header>
+
+    <!-- Offline / Queue Banner (shown when offline or mutations pending) -->
+    <div id="sync-banner" class="hidden border-b border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+        <span id="sync-banner-text">Offline mode active — changes are queued locally.</span>
+        <div class="flex items-center gap-2">
+          <button id="btn-banner-flush" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition-colors">Sync Queue</button>
+          <button data-nav="settings" class="underline hover:opacity-80">Inspect</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Content Viewport -->
+    <main id="app-main" class="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 pb-28 md:pb-12">
+      <!-- Populated dynamically -->
+    </main>
+
+    <!-- Mobile Bottom Tab Bar -->
+    <nav aria-label="Mobile navigation" class="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 dark:border-trakt-border bg-white/95 dark:bg-trakt-bg/95 backdrop-blur-xl pb-safe">
+      <div id="mobile-nav-strip" class="grid grid-cols-6 gap-0.5 px-1 pt-1.5">
+        <!-- Populated dynamically -->
+      </div>
+    </nav>
+  </div>
+
+  <!-- Media Detail Modal -->
+  <div id="modal-detail" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
+    <div id="modal-detail-body" class="w-full sm:max-w-3xl max-h-[92vh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border shadow-2xl animate-slide-up">
+      <!-- Populated dynamically -->
+    </div>
+  </div>
+
+  <!-- PWA Install & Code Kit Modal -->
+  <div id="modal-install" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
+    <div id="modal-install-body" class="w-full sm:max-w-2xl max-h-[90vh] overflow-y-auto no-scrollbar rounded-t-3xl sm:rounded-3xl bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border shadow-2xl p-5 sm:p-6 animate-slide-up">
+      <!-- Populated dynamically -->
+    </div>
+  </div>
+
+  <!-- Create Custom Collection Modal -->
+  <div id="modal-new-list" class="hidden fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="new-list-modal-title">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border shadow-2xl p-6 animate-slide-up">
+      <div class="flex items-center justify-between">
+        <h3 id="new-list-modal-title" class="text-lg font-bold text-slate-900 dark:text-white">Create Custom List</h3>
+        <button id="btn-close-new-list" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-trakt-elevated" aria-label="Close">✕</button>
+      </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Organize movies and TV series into custom collections queued for Trakt lists.</p>
+      <div class="mt-4 space-y-3">
+        <div>
+          <label for="input-new-list-name" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">List Name</label>
+          <input id="input-new-list-name" type="text" maxlength="48" placeholder="e.g., Rainy Weekend Sci-Fi" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-100 dark:bg-trakt-elevated border border-transparent focus:border-trakt-red focus:outline-none text-slate-900 dark:text-white" />
+        </div>
+        <div>
+          <label for="input-new-list-desc" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Description (optional)</label>
+          <textarea id="input-new-list-desc" rows="2" maxlength="160" placeholder="What connects the titles in this collection?" class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-100 dark:bg-trakt-elevated border border-transparent focus:border-trakt-red focus:outline-none text-slate-900 dark:text-white resize-none"></textarea>
+        </div>
+      </div>
+      <div class="mt-5 flex items-center justify-end gap-2.5">
+        <button id="btn-cancel-new-list" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-100 dark:bg-trakt-elevated text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">Cancel</button>
+        <button id="btn-submit-new-list" class="px-4 py-2 rounded-xl text-sm font-semibold bg-trakt-red hover:bg-red-600 text-white transition-colors">Create List</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Confirm Modal (Zero window.confirm!) -->
+  <div id="modal-confirm" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="w-full max-w-sm rounded-2xl bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border shadow-2xl p-6 animate-slide-up">
+      <h3 id="confirm-modal-title" class="text-base font-bold text-slate-900 dark:text-white">Confirm Action</h3>
+      <p id="confirm-modal-desc" class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed"></p>
+      <div class="mt-5 flex items-center justify-end gap-2">
+        <button id="btn-confirm-cancel" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated text-slate-700 dark:text-slate-200">Cancel</button>
+        <button id="btn-confirm-ok" class="px-4 py-2 rounded-xl text-xs font-bold bg-trakt-red hover:bg-red-600 text-white">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Stack -->
+  <div id="toast-container" class="fixed bottom-20 md:bottom-6 right-4 z-[70] flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <!-- Complete Application Logic -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* =========================================================================
+         1. CONSTANTS, PWA TEMPLATES & SAFE STORAGE HELPERS
+      ========================================================================= */
+      const STORAGE_KEY = 'traktpulse_pwa_state_v2';
+
+      const SVG_ICON_RAW = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ed1c24"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="144" fill="none" stroke="#ffffff" stroke-width="34"/>
+  <path d="M188 260l48 48 94-100" fill="none" stroke="#ffffff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
+      const MANIFEST_OBJECT = {
+        name: 'TraktPulse — Trakt Companion PWA',
+        short_name: 'TraktPulse',
+        description: 'Offline-first Trakt API v2 companion with live OAuth, TMDB artwork, custom lists, and watch analytics.',
+        start_url: './index.html',
+        scope: './',
+        display: 'standalone',
+        orientation: 'portrait-primary',
+        background_color: '#0b0d13',
+        theme_color: '#ed1c24',
+        icons: [
+          { src: './icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
+        ],
+        shortcuts: [
+          { name: 'Up Next', url: './index.html#home', description: 'Continue watching your active shows' },
+          { name: 'Discover', url: './index.html#discover', description: 'Explore trending movies and TV shows' },
+          { name: 'Watchlist', url: './index.html#watchlist', description: 'Open saved lists and collections' }
+        ]
+      };
+
+      const SERVICE_WORKER_TEMPLATE = `// sw.js — Offline-first Service Worker for TraktPulse PWA
+const CACHE_NAME = 'traktpulse-shell-v2';
+const API_CACHE = 'traktpulse-api-v2';
+const POSTER_CACHE = 'traktpulse-posters-v1';
+const SHELL_ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== API_CACHE && k !== POSTER_CACHE)
+          .map((k) => caches.delete(k))
+      )
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== 'GET') return;
+
+  // Cache-first for TMDB poster artwork so images stay available offline
+  if (url.hostname === 'image.tmdb.org') {
+    event.respondWith(
+      caches.open(POSTER_CACHE).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request)
+            .then((res) => {
+              if (res.ok) cache.put(request, res.clone());
+              return res;
+            })
+            .catch(() => cached);
+        })
+      )
+    );
+    return;
+  }
+
+  // Network-first with cache fallback for Trakt API reads
+  if (url.hostname === 'api.trakt.tv' || url.hostname === 'apiz.trakt.tv') {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res.ok) {
+            const clone = res.clone();
+            caches.open(API_CACHE).then((c) => c.put(request, clone));
+          }
+          return res;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for App Shell & static assets
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const networkFetch = fetch(request)
+        .then((res) => {
+          if (res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(request, clone));
+          }
+          return res;
+        })
+        .catch(() => cached || caches.match('./index.html'));
+      return cached || networkFetch;
+    })
+  );
+});
+
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'trakt-sync-queue') {
+    event.waitUntil(
+      self.clients.matchAll().then((clients) =>
+        clients.forEach((client) => client.postMessage({ type: 'FLUSH_TRAKT_QUEUE' }))
+      )
+    );
+  }
+});`;
+
+      const HEADERS_TEMPLATE = `{
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
+        { "key": "Service-Worker-Allowed", "value": "/" }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    }
+  ]
+}`;
+
+      const CLOUDFLARE_HEADERS_TEMPLATE = `/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+  Service-Worker-Allowed: /
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin`;
+
+      const README_DEPLOY_TEMPLATE = `# TraktPulse PWA — Deployment Starter Guide
+
+## Folder Layout
+Place all downloaded files in a single static directory:
+
+    traktpulse-pwa/
+    ├── index.html          # Main app (static manifest + sw.js registration)
+    ├── manifest.json       # Web App Manifest (standalone + shortcuts)
+    ├── sw.js               # Service Worker (shell + Trakt API + TMDB poster cache)
+    ├── icon.svg            # Adaptive vector icon
+    ├── vercel.json         # Security & SW headers for Vercel
+    └── _headers            # Security & SW headers for Cloudflare Pages / Netlify
+
+## Deploy to Vercel
+1. Run inside traktpulse-pwa/:
+    npx vercel --prod
+
+## Deploy to Cloudflare Pages
+1. Workers & Pages -> Create -> Pages -> Upload assets.
+2. Drop traktpulse-pwa/ and publish.
+
+## Post-Deploy Trakt Setup
+1. Open developer.trakt.tv -> Your Apps -> Edit your app.
+2. Add your deployed origin under "JavaScript (CORS) origins".
+3. Add your callback URL if using PKCE Authorization Code flow.
+4. Open Sync & PWA in your live app, enter your Client ID, and click Sign In (Device Code).
+5. Optional: Paste a TMDB v3 API Key or v4 Read Access Token for official posters.`;
+
+      /* Safe storage wrapper so sandboxed iframes never crash */
+      const memoryStorage = {};
+      function safeGetItem(key) {
+        try {
+          return window.localStorage.getItem(key);
+        } catch (err) {
+          return Object.prototype.hasOwnProperty.call(memoryStorage, key) ? memoryStorage[key] : null;
+        }
+      }
+      function safeSetItem(key, val) {
+        try {
+          window.localStorage.setItem(key, val);
+        } catch (err) {
+          memoryStorage[key] = val;
+        }
+      }
+
+      /* Safe HTML escaping — never throws on null/undefined/numbers */
+      function esc(val) {
+        return String(val == null ? '' : val)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function isoDaysOffset(days) {
+        const d = new Date();
+        d.setDate(d.getDate() + days);
+        return d.toISOString();
+      }
+
+      function formatShortDate(iso) {
+        try {
+          const d = new Date(iso);
+          return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+        } catch (err) {
+          return '';
+        }
+      }
+
+      function formatRelativeTime(iso) {
+        try {
+          const diffMin = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+          if (diffMin < 1) return 'Just now';
+          if (diffMin < 60) return diffMin + 'm ago';
+          const hr = Math.round(diffMin / 60);
+          if (hr < 24) return hr + 'h ago';
+          return Math.round(hr / 24) + 'd ago';
+        } catch (err) {
+          return '';
+        }
+      }
+
+      /* Attach dynamic Blob manifest so browsers preview PWA metadata */
+      function attachDynamicManifest() {
+        try {
+          const iconBlob = new Blob([SVG_ICON_RAW], { type: 'image/svg+xml' });
+          const iconUrl = URL.createObjectURL(iconBlob);
+          const dynamicManifest = Object.assign({}, MANIFEST_OBJECT, {
+            icons: [{ src: iconUrl, sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }]
+          });
+          const manifestBlob = new Blob([JSON.stringify(dynamicManifest)], { type: 'application/manifest+json' });
+          const manifestUrl = URL.createObjectURL(manifestBlob);
+
+          let mLink = document.querySelector('link[rel="manifest"]');
+          if (!mLink) {
+            mLink = document.createElement('link');
+            mLink.rel = 'manifest';
+            document.head.appendChild(mLink);
+          }
+          mLink.href = manifestUrl;
+
+          let iLink = document.querySelector('link[rel="icon"]');
+          if (!iLink) {
+            iLink = document.createElement('link');
+            iLink.rel = 'icon';
+            iLink.type = 'image/svg+xml';
+            document.head.appendChild(iLink);
+          }
+          iLink.href = iconUrl;
+        } catch (err) {
+          /* Ignore Blob manifest errors inside strict iframes */
+        }
+      }
+
+      /* =========================================================================
+         2. SEED CATALOG & STATE MANAGEMENT
+      ========================================================================= */
+      function buildEpisodes(season, titles, startOffsetDays, watchedCount) {
+        return titles.map((t, idx) => ({
+          season: season,
+          number: idx + 1,
+          title: t,
+          airDate: isoDaysOffset(startOffsetDays + idx * 7),
+          watched: idx < watchedCount,
+          watchedAt: idx < watchedCount ? isoDaysOffset(-Math.max(1, watchedCount - idx)) : null
+        }));
+      }
+
+      function createSeedCatalog() {
+        return [
+          {
+            id: 'sh-severance',
+            traktId: 158947,
+            imdbId: 'tt11280740',
+            tmdbId: 95396,
+            type: 'show',
+            title: 'Severance',
+            year: 2025,
+            runtime: 50,
+            rating: 8.9,
+            userRating: 9,
+            genres: ['Sci-Fi', 'Thriller', 'Drama'],
+            network: 'Apple TV+',
+            tagline: 'Work-life balance taken to the extreme.',
+            overview: 'Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.',
+            inWatchlist: true,
+            isFavorite: true,
+            watched: false,
+            note: 'Best cinematography on TV right now.',
+            palette: ['#0f172a', '#1e3a5f', '#38bdf8'],
+            category: 'trending',
+            episodes: buildEpisodes(2, [
+              'Hello, Ms. Cobel',
+              'Goodbye, Mrs. Selvig',
+              'Who Is Alive?',
+              'Woe’s Hollow',
+              'Trojan’s Horse',
+              'Attila',
+              'Chikhai Bardo',
+              'Sweet Vitriol'
+            ], -24, 3)
+          },
+          {
+            id: 'sh-silo',
+            traktId: 184210,
+            imdbId: 'tt14688458',
+            tmdbId: 125988,
+            type: 'show',
+            title: 'Silo',
+            year: 2024,
+            runtime: 52,
+            rating: 8.3,
+            userRating: 8,
+            genres: ['Sci-Fi', 'Drama'],
+            network: 'Apple TV+',
+            tagline: 'The truth lies beneath the surface.',
+            overview: 'In a ruined and toxic future, a community exists in a giant underground silo hundreds of stories deep.',
+            inWatchlist: true,
+            isFavorite: false,
+            watched: false,
+            note: '',
+            palette: ['#18181b', '#3f3f46', '#f59e0b'],
+            category: 'trending',
+            episodes: buildEpisodes(2, [
+              'The Engineer',
+              'Order',
+              'Solo',
+              'The Harmonium',
+              'Descent',
+              'Barricades'
+            ], -18, 2)
+          },
+          {
+            id: 'sh-andor',
+            traktId: 141982,
+            imdbId: 'tt9253284',
+            tmdbId: 83867,
+            type: 'show',
+            title: 'Andor',
+            year: 2025,
+            runtime: 48,
+            rating: 8.8,
+            userRating: 9,
+            genres: ['Sci-Fi', 'Action', 'Thriller'],
+            network: 'Disney+',
+            tagline: 'Rebellion begins with a single choice.',
+            overview: 'Cassian Andor navigates a galaxy under tightening Imperial grip as disparate cells ignite into rebellion.',
+            inWatchlist: true,
+            isFavorite: true,
+            watched: false,
+            note: 'Episode 10 monologue is unforgettable.',
+            palette: ['#1c1917', '#44403c', '#fb923c'],
+            category: 'popular',
+            episodes: buildEpisodes(2, [
+              'One Year Later',
+              'Sagrona Teema',
+              'Harvest',
+              'Ever Been to Ghorman?',
+              'I Have Friends Everywhere',
+              'What a Festive Evening'
+            ], -10, 4)
+          },
+          {
+            id: 'sh-lastofus',
+            traktId: 158145,
+            imdbId: 'tt3581920',
+            tmdbId: 100088,
+            type: 'show',
+            title: 'The Last of Us',
+            year: 2025,
+            runtime: 56,
+            rating: 8.7,
+            userRating: 0,
+            genres: ['Drama', 'Action', 'Thriller'],
+            network: 'HBO',
+            tagline: 'Every path has a cost.',
+            overview: 'Years after a pandemic reshapes civilization, survivors grapple with loyalty, grief, and a fragile hope.',
+            inWatchlist: true,
+            isFavorite: false,
+            watched: false,
+            note: '',
+            palette: ['#142018', '#273c2c', '#84cc16'],
+            category: 'trending',
+            episodes: buildEpisodes(2, [
+              'Future Days',
+              'Through the Valley',
+              'The Path',
+              'Day One',
+              'Feel Her Love'
+            ], 1, 0)
+          },
+          {
+            id: 'sh-white-lotus',
+            traktId: 171204,
+            imdbId: 'tt13406094',
+            tmdbId: 111803,
+            type: 'show',
+            title: 'The White Lotus',
+            year: 2025,
+            runtime: 60,
+            rating: 8.1,
+            userRating: 8,
+            genres: ['Drama', 'Comedy'],
+            network: 'HBO',
+            tagline: 'Check in. Unravel.',
+            overview: 'An anthology following guests and employees at an exclusive resort where tensions escalate over one week.',
+            inWatchlist: false,
+            isFavorite: false,
+            watched: true,
+            note: 'Great score.',
+            palette: ['#1e1b4b', '#312e81', '#f472b6'],
+            category: 'popular',
+            episodes: buildEpisodes(3, [
+              'Same Spirits, New Forms',
+              'Special Treatments',
+              'The Meaning of Dreams',
+              'Hide or Seek'
+            ], -32, 4)
+          },
+          {
+            id: 'sh-shogun',
+            traktId: 135178,
+            imdbId: 'tt2788316',
+            tmdbId: 126308,
+            type: 'show',
+            title: 'Shōgun',
+            year: 2024,
+            runtime: 58,
+            rating: 8.9,
+            userRating: 10,
+            genres: ['Drama', 'Adventure'],
+            network: 'FX',
+            tagline: 'A kingdom on the edge of war.',
+            overview: 'In feudal Japan, Lord Yoshii Toranaga fights for survival as rival regents conspire against him.',
+            inWatchlist: false,
+            isFavorite: true,
+            watched: true,
+            note: 'Absolute masterpiece.',
+            palette: ['#1f1315', '#581c1c', '#ef4444'],
+            category: 'popular',
+            episodes: buildEpisodes(1, [
+              'Anjin',
+              'Servants of Two Masters',
+              'Tomorrow Is Tomorrow',
+              'The Eightfold Fence',
+              'Crimson Sky'
+            ], -60, 5)
+          },
+          {
+            id: 'mv-dune2',
+            traktId: 583912,
+            imdbId: 'tt15239678',
+            tmdbId: 693134,
+            type: 'movie',
+            title: 'Dune: Part Two',
+            year: 2024,
+            runtime: 166,
+            rating: 8.8,
+            userRating: 10,
+            genres: ['Sci-Fi', 'Adventure'],
+            network: 'Theatrical',
+            tagline: 'Long live the fighters.',
+            overview: 'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.',
+            inWatchlist: true,
+            isFavorite: true,
+            watched: true,
+            watchedAt: isoDaysOffset(-3),
+            note: 'Theater speakers shaking the floor.',
+            palette: ['#291d12', '#6b3e1b', '#f59e0b'],
+            category: 'popular',
+            episodes: []
+          },
+          {
+            id: 'mv-bladerunner',
+            traktId: 229018,
+            imdbId: 'tt1856101',
+            tmdbId: 335984,
+            type: 'movie',
+            title: 'Blade Runner 2049',
+            year: 2017,
+            runtime: 164,
+            rating: 8.5,
+            userRating: 9,
+            genres: ['Sci-Fi', 'Thriller'],
+            network: 'Theatrical',
+            tagline: 'The key to the future is finally unearthed.',
+            overview: 'Young Blade Runner K’s discovery of a long-buried secret leads him to track down former Blade Runner Rick Deckard.',
+            inWatchlist: false,
+            isFavorite: true,
+            watched: true,
+            watchedAt: isoDaysOffset(-14),
+            note: 'Roger Deakins perfection.',
+            palette: ['#131826', '#2e1d3b', '#22d3ee'],
+            category: 'popular',
+            episodes: []
+          },
+          {
+            id: 'mv-arrival',
+            traktId: 215810,
+            imdbId: 'tt2543164',
+            tmdbId: 329865,
+            type: 'movie',
+            title: 'Arrival',
+            year: 2016,
+            runtime: 116,
+            rating: 8.4,
+            userRating: 9,
+            genres: ['Sci-Fi', 'Drama'],
+            network: 'Theatrical',
+            tagline: 'Why are they here?',
+            overview: 'A linguist works with the military to communicate with alien lifeforms after mysterious spacecraft touch down worldwide.',
+            inWatchlist: true,
+            isFavorite: false,
+            watched: true,
+            watchedAt: isoDaysOffset(-6),
+            note: '',
+            palette: ['#111827', '#334155', '#94a3b8'],
+            category: 'popular',
+            episodes: []
+          },
+          {
+            id: 'mv-pastlives',
+            traktId: 618421,
+            imdbId: 'tt13238346',
+            tmdbId: 666277,
+            type: 'movie',
+            title: 'Past Lives',
+            year: 2023,
+            runtime: 106,
+            rating: 8.2,
+            userRating: 9,
+            genres: ['Drama', 'Romance'],
+            network: 'A24',
+            tagline: 'In-Yun — destiny across lifetimes.',
+            overview: 'Two deeply connected childhood sweethearts are wrested apart, only to reunite in New York for one fateful week.',
+            inWatchlist: true,
+            isFavorite: false,
+            watched: false,
+            watchedAt: null,
+            note: 'Saved for Friday night.',
+            palette: ['#1c1931', '#3b2d5a', '#c084fc'],
+            category: 'trending',
+            episodes: []
+          },
+          {
+            id: 'mv-spiderverse',
+            traktId: 492108,
+            imdbId: 'tt9362722',
+            tmdbId: 569094,
+            type: 'movie',
+            title: 'Spider-Man: Across the Spider-Verse',
+            year: 2023,
+            runtime: 140,
+            rating: 8.7,
+            userRating: 9,
+            genres: ['Animation', 'Action', 'Adventure'],
+            network: 'Sony',
+            tagline: 'It’s how you wear the mask that matters.',
+            overview: 'Miles Morales catapults across the Multiverse and meets a team of Spider-People charged with protecting its existence.',
+            inWatchlist: true,
+            isFavorite: true,
+            watched: true,
+            watchedAt: isoDaysOffset(-2),
+            note: 'Every frame is a poster.',
+            palette: ['#1a0b2e', '#4c1d95', '#f43f5e'],
+            category: 'trending',
+            episodes: []
+          },
+          {
+            id: 'mv-anora',
+            traktId: 790211,
+            imdbId: 'tt28607951',
+            tmdbId: 1064213,
+            type: 'movie',
+            title: 'Anora',
+            year: 2024,
+            runtime: 139,
+            rating: 8.0,
+            userRating: 0,
+            genres: ['Drama', 'Comedy', 'Romance'],
+            network: 'Neon',
+            tagline: 'A modern Brooklyn fairytale goes sideways.',
+            overview: 'A young woman from Brooklyn gets her shot at a fairytale romance before her new in-laws intervene.',
+            inWatchlist: true,
+            isFavorite: false,
+            watched: false,
+            watchedAt: null,
+            note: '',
+            palette: ['#261019', '#6d1b36', '#fb7185'],
+            category: 'trending',
+            episodes: []
+          }
+        ];
+      }
+
+      function createDefaultState() {
+        return {
+          route: 'home',
+          theme: 'dark',
+          offlineSimulated: false,
+          searchQuery: '',
+          discoverFilter: 'trending',
+          discoverGenre: 'All',
+          watchlistTab: 'all',
+          watchlistSort: 'rating',
+          calendarWeekOffset: 0,
+          items: createSeedCatalog(),
+          customLists: [
+            {
+              id: 'list-scifi',
+              name: 'Sci-Fi Essentials',
+              description: 'Mind-bending worlds, dystopian mysteries, and landmark sound design.',
+              itemIds: ['sh-severance', 'sh-silo', 'mv-dune2', 'mv-bladerunner', 'mv-arrival'],
+              traktSlug: 'sci-fi-essentials',
+              createdAt: isoDaysOffset(-12)
+            },
+            {
+              id: 'list-weekend',
+              name: 'Weekend Picks',
+              description: 'Queue saved for Friday night double-features.',
+              itemIds: ['sh-andor', 'mv-pastlives', 'mv-spiderverse'],
+              traktSlug: 'weekend-picks',
+              createdAt: isoDaysOffset(-4)
+            }
+          ],
+          tmdbPosters: {},
+          syncQueue: [],
+          activityLog: [
+            { id: 'act-1', itemId: 'mv-spiderverse', label: 'Watched Spider-Man: Across the Spider-Verse', type: 'movie', at: isoDaysOffset(-1) },
+            { id: 'act-2', itemId: 'sh-severance', label: 'Watched Severance S2E3 — Who Is Alive?', type: 'episode', at: isoDaysOffset(-1) },
+            { id: 'act-3', itemId: 'mv-dune2', label: 'Watched Dune: Part Two', type: 'movie', at: isoDaysOffset(-3) },
+            { id: 'act-4', itemId: 'sh-andor', label: 'Watched Andor S2E4 — Ever Been to Ghorman?', type: 'episode', at: isoDaysOffset(-4) },
+            { id: 'act-5', itemId: 'mv-arrival', label: 'Watched Arrival', type: 'movie', at: isoDaysOffset(-6) }
+          ],
+          apiConfig: {
+            host: 'https://api.trakt.tv',
+            clientId: '',
+            redirectUri: '',
+            accessToken: '',
+            refreshToken: '',
+            username: '',
+            lastSyncedAt: null,
+            tmdbToken: ''
+          },
+          scrobble: null, // { itemId, label, startedAt, paused, progressPct }
+          deviceAuth: null
+        };
+      }
+
+      function loadState() {
+        const defaults = createDefaultState();
+        try {
+          const raw = safeGetItem(STORAGE_KEY);
+          if (!raw) return defaults;
+          const parsed = JSON.parse(raw);
+          return Object.assign({}, defaults, parsed, {
+            apiConfig: Object.assign({}, defaults.apiConfig, parsed.apiConfig || {}),
+            items: Array.isArray(parsed.items) && parsed.items.length > 0 ? parsed.items : defaults.items,
+            customLists: Array.isArray(parsed.customLists) ? parsed.customLists : defaults.customLists,
+            tmdbPosters: parsed.tmdbPosters && typeof parsed.tmdbPosters === 'object' ? parsed.tmdbPosters : {},
+            syncQueue: Array.isArray(parsed.syncQueue) ? parsed.syncQueue : [],
+            activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog : defaults.activityLog,
+            deviceAuth: null
+          });
+        } catch (err) {
+          return defaults;
+        }
+      }
+
+      let state = loadState();
+      let deferredInstallPrompt = null;
+      let devicePollTimer = null;
+      let scrobbleInterval = null;
+      let pendingConfirmCallback = null;
+      let activeDetailItemId = null;
+
+      function saveState() {
+        try {
+          const persist = Object.assign({}, state, { deviceAuth: null });
+          safeSetItem(STORAGE_KEY, JSON.stringify(persist));
+        } catch (err) {
+          /* Ignore quota errors */
+        }
+      }
+
+      function getEffectiveOnline() {
+        return Boolean(navigator.onLine) && !state.offlineSimulated;
+      }
+
+      function findItem(id) {
+        return state.items.find(function (i) { return i.id === id; }) || null;
+      }
+
+      function getShowProgress(item) {
+        if (!item) return { watched: 0, total: 0, pct: 0, completed: false, nextEp: null };
+        if (item.type === 'movie') {
+          return {
+            watched: item.watched ? 1 : 0,
+            total: 1,
+            pct: item.watched ? 100 : 0,
+            completed: Boolean(item.watched),
+            nextEp: null
+          };
+        }
+        const eps = Array.isArray(item.episodes) ? item.episodes : [];
+        const total = eps.length;
+        const watched = eps.filter(function (e) { return e.watched; }).length;
+        const nextEp = eps.find(function (e) { return !e.watched; }) || null;
+        return {
+          watched: watched,
+          total: total,
+          pct: total > 0 ? Math.round((watched / total) * 100) : 0,
+          completed: total > 0 && watched === total,
+          nextEp: nextEp
+        };
+      }
+
+      /* =========================================================================
+         3. TOAST, CONFIRM MODAL & CLIPBOARD HELPERS
+      ========================================================================= */
+      function showToast(message, type) {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const colors = {
+          success: 'bg-emerald-600 text-white border-emerald-500/40',
+          error: 'bg-rose-600 text-white border-rose-500/40',
+          warning: 'bg-amber-500 text-slate-950 border-amber-400/50',
+          info: 'bg-slate-900 dark:bg-trakt-elevated text-white border-slate-700'
+        };
+        const el = document.createElement('div');
+        el.className = 'pointer-events-auto px-4 py-3 rounded-2xl border shadow-xl text-xs font-semibold animate-slide-up ' + (colors[type] || colors.info);
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(function () {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s ease';
+          setTimeout(function () { el.remove(); }, 260);
+        }, 3200);
+      }
+
+      function openConfirm(title, desc, onConfirm) {
+        document.getElementById('confirm-modal-title').textContent = title;
+        document.getElementById('confirm-modal-desc').textContent = desc;
+        pendingConfirmCallback = onConfirm;
+        document.getElementById('modal-confirm').classList.remove('hidden');
+      }
+
+      function closeConfirm() {
+        document.getElementById('modal-confirm').classList.add('hidden');
+        pendingConfirmCallback = null;
+      }
+
+      function copyToClipboard(text, successMsg) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          ta.setAttribute('readonly', '');
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand('copy');
+          ta.remove();
+          if (ok) {
+            showToast(successMsg || 'Copied to clipboard!', 'success');
+            return;
+          }
+        } catch (err) {
+          /* Fall through */
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            showToast(successMsg || 'Copied to clipboard!', 'success');
+          }).catch(function () {
+            showToast('Copy blocked by browser permissions.', 'warning');
+          });
+        } else {
+          showToast('Copy not supported in this preview.', 'warning');
+        }
+      }
+
+      /* =========================================================================
+         4. OFFLINE SYNC QUEUE & TRAKT API v2 (2026 AUTH.TRAKT.TV)
+      ========================================================================= */
+      function enqueueSync(method, endpoint, label, payload) {
+        state.syncQueue.unshift({
+          id: 'sq-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          method: method,
+          endpoint: endpoint,
+          label: label,
+          payload: payload || null,
+          createdAt: new Date().toISOString()
+        });
+        if (state.syncQueue.length > 60) state.syncQueue.length = 60;
+        saveState();
+        updateGlobalChrome();
+      }
+
+      function logActivity(itemId, label, type) {
+        state.activityLog.unshift({
+          id: 'act-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          itemId: itemId,
+          label: label,
+          type: type,
+          at: new Date().toISOString()
+        });
+        if (state.activityLog.length > 40) state.activityLog.length = 40;
+      }
+
+      async function traktApiFetch(path, options) {
+        const cfg = state.apiConfig;
+        if (!cfg.clientId) throw new Error('Enter your Trakt Client ID first.');
+        const base = (cfg.host || 'https://api.trakt.tv').replace(/\/+$/, '');
+        const headers = Object.assign({
+          'Content-Type': 'application/json',
+          'trakt-api-version': '2',
+          'trakt-api-key': cfg.clientId
+        }, (options && options.headers) || {});
+        if (cfg.accessToken) {
+          headers.Authorization = 'Bearer ' + cfg.accessToken;
+        }
+        const res = await fetch(base + path, Object.assign({}, options || {}, { headers: headers }));
+        if (!res.ok) {
+          throw new Error('Trakt HTTP ' + res.status);
+        }
+        if (res.status === 204) return null;
+        return res.json();
+      }
+
+      async function flushSyncQueue() {
+        if (!getEffectiveOnline()) {
+          showToast('Still offline — reconnect or disable Simulate Offline.', 'warning');
+          return;
+        }
+        if (state.syncQueue.length === 0) {
+          showToast('Sync queue is already empty!', 'success');
+          return;
+        }
+        const count = state.syncQueue.length;
+        if (!state.apiConfig.accessToken || !state.apiConfig.clientId) {
+          // Demo sandbox flush
+          state.syncQueue = [];
+          state.apiConfig.lastSyncedAt = new Date().toISOString();
+          saveState();
+          updateGlobalChrome();
+          renderCurrentView();
+          showToast('Cleared ' + count + ' queued item' + (count === 1 ? '' : 's') + ' (Demo mode). Sign in for live Trakt sync.', 'success');
+          return;
+        }
+
+        let succeeded = 0;
+        const remaining = [];
+        for (let i = state.syncQueue.length - 1; i >= 0; i--) {
+          const entry = state.syncQueue[i];
+          try {
+            const opts = { method: entry.method };
+            if (entry.payload) opts.body = JSON.stringify(entry.payload);
+            await traktApiFetch(entry.endpoint, opts);
+            succeeded += 1;
+          } catch (err) {
+            remaining.unshift(entry);
+          }
+        }
+        state.syncQueue = remaining;
+        state.apiConfig.lastSyncedAt = new Date().toISOString();
+        saveState();
+        updateGlobalChrome();
+        renderCurrentView();
+        showToast(
+          'Synced ' + succeeded + ' action' + (succeeded === 1 ? '' : 's') +
+          (remaining.length ? ' (' + remaining.length + ' failed & kept)' : '!'),
+          remaining.length ? 'warning' : 'success'
+        );
+      }
+
+      async function fetchLiveTrending() {
+        if (!getEffectiveOnline()) {
+          showToast('Reconnect to fetch live trending titles.', 'warning');
+          return;
+        }
+        if (!state.apiConfig.clientId) {
+          showToast('Add a Trakt Client ID in Sync & PWA first.', 'warning');
+          return;
+        }
+        showToast('Fetching live trending catalog from Trakt...', 'info');
+        try {
+          const results = await Promise.all([
+            traktApiFetch('/shows/trending?extended=full&limit=8'),
+            traktApiFetch('/movies/trending?extended=full&limit=8')
+          ]);
+          const shows = Array.isArray(results[0]) ? results[0] : [];
+          const movies = Array.isArray(results[1]) ? results[1] : [];
+          const palettes = [
+            ['#0f172a', '#1e3a5f', '#38bdf8'],
+            ['#18181b', '#3f3f46', '#f59e0b'],
+            ['#1e1b4b', '#312e81', '#a78bfa'],
+            ['#1f1315', '#581c1c', '#ef4444'],
+            ['#142018', '#273c2c', '#84cc16']
+          ];
+          const mapped = [];
+
+          shows.forEach(function (entry, idx) {
+            const s = entry.show || entry;
+            if (!s || !s.ids) return;
+            mapped.push({
+              id: 'live-sh-' + s.ids.trakt,
+              traktId: s.ids.trakt,
+              imdbId: s.ids.imdb || '',
+              tmdbId: s.ids.tmdb || null,
+              type: 'show',
+              title: s.title || 'Untitled Show',
+              year: s.year || 2026,
+              runtime: s.runtime || 45,
+              rating: typeof s.rating === 'number' ? s.rating : 7.5,
+              userRating: 0,
+              genres: Array.isArray(s.genres) && s.genres.length ? s.genres.map(function (g) { return g.charAt(0).toUpperCase() + g.slice(1); }) : ['Drama'],
+              network: s.network || 'Streaming',
+              tagline: s.tagline || '',
+              overview: s.overview || 'Live trending television series fetched from Trakt API v2.',
+              inWatchlist: false,
+              isFavorite: false,
+              watched: false,
+              note: '',
+              palette: palettes[idx % palettes.length],
+              category: 'trending',
+              episodes: buildEpisodes(1, ['Episode 1', 'Episode 2', 'Episode 3', 'Episode 4'], -14, 0)
+            });
+          });
+
+          movies.forEach(function (entry, idx) {
+            const m = entry.movie || entry;
+            if (!m || !m.ids) return;
+            mapped.push({
+              id: 'live-mv-' + m.ids.trakt,
+              traktId: m.ids.trakt,
+              imdbId: m.ids.imdb || '',
+              tmdbId: m.ids.tmdb || null,
+              type: 'movie',
+              title: m.title || 'Untitled Movie',
+              year: m.year || 2026,
+              runtime: m.runtime || 115,
+              rating: typeof m.rating === 'number' ? m.rating : 7.5,
+              userRating: 0,
+              genres: Array.isArray(m.genres) && m.genres.length ? m.genres.map(function (g) { return g.charAt(0).toUpperCase() + g.slice(1); }) : ['Drama'],
+              network: 'Theatrical',
+              tagline: m.tagline || '',
+              overview: m.overview || 'Live trending movie fetched from Trakt API v2.',
+              inWatchlist: false,
+              isFavorite: false,
+              watched: false,
+              watchedAt: null,
+              note: '',
+              palette: palettes[(idx + 2) % palettes.length],
+              category: 'trending',
+              episodes: []
+            });
+          });
+
+          if (mapped.length > 0) {
+            state.items = mapped;
+            state.apiConfig.lastSyncedAt = new Date().toISOString();
+            saveState();
+            renderCurrentView();
+            showToast('Loaded ' + mapped.length + ' live trending titles from Trakt!', 'success');
+            if (state.apiConfig.tmdbToken) {
+              hydrateTmdbPosters(false).catch(function () {});
+            }
+          } else {
+            showToast('Trakt returned an empty trending list.', 'warning');
+          }
+        } catch (err) {
+          showToast('Live fetch failed (' + err.message + '). Ensure your origin is added under CORS origins on developer.trakt.tv.', 'warning');
+        }
+      }
+
+      /* Device Code Flow via https://auth.trakt.tv */
+      async function startDeviceAuthFlow() {
+        const clientId = (state.apiConfig.clientId || '').trim();
+        if (!clientId) {
+          showToast('Enter your Trakt Client ID first.', 'warning');
+          return;
+        }
+        if (!getEffectiveOnline()) {
+          showToast('Cannot start OAuth while offline.', 'warning');
+          return;
+        }
+        stopDeviceAuthFlow();
+        try {
+          const res = await fetch('https://auth.trakt.tv/oauth/device/code', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ client_id: clientId })
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          state.deviceAuth = {
+            deviceCode: data.device_code,
+            userCode: data.user_code,
+            verificationUrl: data.verification_url || 'https://auth.trakt.tv/activate',
+            interval: Math.max(3, data.interval || 5),
+            expiresAt: Date.now() + (data.expires_in || 600) * 1000,
+            status: 'Waiting for approval...'
+          };
+          renderCurrentView();
+          pollDeviceToken(clientId);
+        } catch (err) {
+          showToast('Device auth failed: ' + err.message + '. Check CORS origins in developer.trakt.tv.', 'error');
+        }
+      }
+
+      function stopDeviceAuthFlow() {
+        if (devicePollTimer) {
+          clearInterval(devicePollTimer);
+          devicePollTimer = null;
+        }
+        state.deviceAuth = null;
+      }
+
+      function pollDeviceToken(clientId) {
+        if (!state.deviceAuth) return;
+        const intervalMs = state.deviceAuth.interval * 1000;
+        devicePollTimer = setInterval(function () {
+          const da = state.deviceAuth;
+          if (!da) {
+            stopDeviceAuthFlow();
+            return;
+          }
+          if (Date.now() >= da.expiresAt) {
+            stopDeviceAuthFlow();
+            renderCurrentView();
+            showToast('Device code expired. Please restart sign-in.', 'warning');
+            return;
+          }
+          fetch('https://auth.trakt.tv/oauth/device/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              code: da.deviceCode,
+              client_id: clientId
+            })
+          }).then(function (res) {
+            if (res.status === 200) {
+              return res.json().then(function (tok) {
+                state.apiConfig.accessToken = tok.access_token || '';
+                state.apiConfig.refreshToken = tok.refresh_token || '';
+                stopDeviceAuthFlow();
+                saveState();
+                showToast('Signed in with Trakt!', 'success');
+                return traktApiFetch('/users/settings').then(function (settings) {
+                  if (settings && settings.user && settings.user.username) {
+                    state.apiConfig.username = settings.user.username;
+                    saveState();
+                  }
+                }).catch(function () {}).finally(function () {
+                  renderCurrentView();
+                });
+              });
+            }
+            if (res.status === 400) {
+              // Expected while user hasn't authorized yet
+              return null;
+            }
+            if (res.status === 410 || res.status === 418) {
+              stopDeviceAuthFlow();
+              renderCurrentView();
+              showToast(res.status === 418 ? 'Authorization denied.' : 'Device code expired.', 'warning');
+            }
+            return null;
+          }).catch(function () {
+            /* Keep polling calmly on transient glitch */
+          });
+        }, intervalMs);
+      }
+
+      /* PKCE (S256) Authorization URL Generator */
+      async function generatePkceAuthorizeUrl() {
+        const clientId = (state.apiConfig.clientId || '').trim();
+        if (!clientId) {
+          showToast('Enter your Trakt Client ID first.', 'warning');
+          return;
+        }
+        const redirectUri = (state.apiConfig.redirectUri || window.location.origin + window.location.pathname).trim();
+        if (!window.crypto || !window.crypto.subtle) {
+          showToast('Web Crypto requires HTTPS or localhost for PKCE S256.', 'warning');
+          return;
+        }
+        try {
+          const bytes = new Uint8Array(32);
+          window.crypto.getRandomValues(bytes);
+          const b64url = function (arr) {
+            return btoa(String.fromCharCode.apply(null, arr))
+              .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          };
+          const verifier = b64url(bytes);
+          const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+          const challenge = b64url(new Uint8Array(digest));
+          const stateToken = Math.random().toString(36).slice(2, 12);
+          const url = 'https://auth.trakt.tv/oauth/authorize?response_type=code' +
+            '&client_id=' + encodeURIComponent(clientId) +
+            '&redirect_uri=' + encodeURIComponent(redirectUri) +
+            '&code_challenge=' + encodeURIComponent(challenge) +
+            '&code_challenge_method=S256' +
+            '&state=' + encodeURIComponent(stateToken);
+          copyToClipboard(url, 'Copied PKCE (S256) authorize URL!');
+        } catch (err) {
+          showToast('Could not generate PKCE URL: ' + err.message, 'error');
+        }
+      }
+
+      /* =========================================================================
+         5. TMDB POSTER ARTWORK FETCHER & STARTER KIT DOWNLOADERS
+      ========================================================================= */
+      function getTmdbKeyForItem(item) {
+        if (item.tmdbId) return item.type + ':' + item.tmdbId;
+        if (item.imdbId) return item.imdbId;
+        return item.id;
+      }
+
+      function getCachedTmdbPoster(item) {
+        const val = state.tmdbPosters[getTmdbKeyForItem(item)];
+        return typeof val === 'string' && val.charAt(0) === '/' ? val : '';
+      }
+
+      async function tmdbFetchJson(path) {
+        const cred = (state.apiConfig.tmdbToken || '').trim();
+        if (!cred) throw new Error('Missing TMDB credentials');
+        const isBearer = cred.indexOf('eyJ') === 0 || cred.length > 40;
+        const sep = path.indexOf('?') !== -1 ? '&' : '?';
+        const url = isBearer
+          ? 'https://api.themoviedb.org/3' + path
+          : 'https://api.themoviedb.org/3' + path + sep + 'api_key=' + encodeURIComponent(cred);
+        const headers = isBearer
+          ? { Authorization: 'Bearer ' + cred, Accept: 'application/json' }
+          : { Accept: 'application/json' };
+        const res = await fetch(url, { headers: headers });
+        if (!res.ok) throw new Error('TMDB HTTP ' + res.status);
+        return res.json();
+      }
+
+      let tmdbHydrating = false;
+      async function hydrateTmdbPosters(force) {
+        const cred = (state.apiConfig.tmdbToken || '').trim();
+        if (!cred || !getEffectiveOnline() || tmdbHydrating) return;
+        const pending = state.items.filter(function (item) {
+          const key = getTmdbKeyForItem(item);
+          return force || !Object.prototype.hasOwnProperty.call(state.tmdbPosters, key);
+        });
+        if (pending.length === 0) {
+          if (force) showToast('All posters are already cached!', 'success');
+          return;
+        }
+        tmdbHydrating = true;
+        let fetched = 0;
+        let failed = 0;
+        try {
+          for (let i = 0; i < pending.length; i += 4) {
+            const batch = pending.slice(i, i + 4);
+            await Promise.all(batch.map(async function (item) {
+              const key = getTmdbKeyForItem(item);
+              try {
+                let posterPath = '';
+                if (item.tmdbId) {
+                  const detail = await tmdbFetchJson('/' + (item.type === 'show' ? 'tv' : 'movie') + '/' + item.tmdbId);
+                  posterPath = detail && detail.poster_path ? detail.poster_path : '';
+                } else if (item.imdbId) {
+                  const found = await tmdbFetchJson('/find/' + encodeURIComponent(item.imdbId) + '?external_source=imdb_id');
+                  const hit = item.type === 'show'
+                    ? (found.tv_results && found.tv_results[0])
+                    : (found.movie_results && found.movie_results[0]);
+                  posterPath = hit && hit.poster_path ? hit.poster_path : '';
+                } else {
+                  const srch = await tmdbFetchJson('/search/' + (item.type === 'show' ? 'tv' : 'movie') + '?query=' + encodeURIComponent(item.title) + '&year=' + (item.year || ''));
+                  const hit = srch.results && srch.results[0];
+                  posterPath = hit && hit.poster_path ? hit.poster_path : '';
+                }
+                state.tmdbPosters[key] = posterPath;
+                if (posterPath) fetched += 1;
+              } catch (err) {
+                failed += 1;
+                if (String(err.message).indexOf('401') !== -1) throw err;
+              }
+            }));
+          }
+          saveState();
+          renderCurrentView();
+          if (force || fetched > 0) {
+            showToast(
+              'Loaded ' + fetched + ' official TMDB poster' + (fetched === 1 ? '' : 's') + (failed ? ' (' + failed + ' skipped)' : '') + '.',
+              fetched > 0 ? 'success' : 'info'
+            );
+          }
+        } catch (err) {
+          showToast('Invalid TMDB API Key or Read Access Token (HTTP 401).', 'error');
+        } finally {
+          tmdbHydrating = false;
+        }
+      }
+
+      function downloadTextFile(filename, content, mimeType) {
+        try {
+          const blob = new Blob([content], { type: mimeType || 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1200);
+          showToast('Downloaded ' + filename, 'success');
+        } catch (err) {
+          showToast('Download blocked for ' + filename + '. Use Copy instead.', 'warning');
+        }
+      }
+
+      function buildDeployableIndexHtml() {
+        const clone = document.documentElement.cloneNode(true);
+        clone.querySelectorAll('link[rel="manifest"], link[rel="icon"]').forEach(function (el) { el.remove(); });
+        const head = clone.querySelector('head');
+        if (head) {
+          const ml = document.createElement('link');
+          ml.rel = 'manifest';
+          ml.href = './manifest.json';
+          head.appendChild(ml);
+          const il = document.createElement('link');
+          il.rel = 'icon';
+          il.type = 'image/svg+xml';
+          il.href = './icon.svg';
+          head.appendChild(il);
+        }
+        const main = clone.querySelector('#app-main');
+        if (main) main.innerHTML = '';
+        const toastEl = clone.querySelector('#toast-container');
+        if (toastEl) toastEl.innerHTML = '';
+        ['#modal-detail', '#modal-install', '#modal-new-list', '#modal-confirm'].forEach(function (sel) {
+          const m = clone.querySelector(sel);
+          if (m) m.classList.add('hidden');
+        });
+        const body = clone.querySelector('body');
+        if (body) {
+          const swScript = document.createElement('script');
+          swScript.textContent = "if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); }); }";
+          body.appendChild(swScript);
+        }
+        return '<!DOCTYPE html>\n' + clone.outerHTML;
+      }
+
+      function downloadStarterFile(which) {
+        if (which === 'manifest') downloadTextFile('manifest.json', JSON.stringify(MANIFEST_OBJECT, null, 2), 'application/manifest+json');
+        else if (which === 'sw') downloadTextFile('sw.js', SERVICE_WORKER_TEMPLATE, 'application/javascript;charset=utf-8');
+        else if (which === 'icon') downloadTextFile('icon.svg', SVG_ICON_RAW, 'image/svg+xml');
+        else if (which === 'vercel') downloadTextFile('vercel.json', HEADERS_TEMPLATE, 'application/json');
+        else if (which === 'headers') downloadTextFile('_headers', CLOUDFLARE_HEADERS_TEMPLATE, 'text/plain;charset=utf-8');
+        else if (which === 'readme') downloadTextFile('README-DEPLOY.md', README_DEPLOY_TEMPLATE, 'text/markdown;charset=utf-8');
+        else if (which === 'index') downloadTextFile('index.html', buildDeployableIndexHtml(), 'text/html;charset=utf-8');
+      }
+
+      /* =========================================================================
+         6. MUTATIONS (Watchlist, Episodes, Ratings, Notes, Custom Lists, Scrobble)
+      ========================================================================= */
+      function toggleWatchlist(itemId) {
+        const item = findItem(itemId);
+        if (!item) return;
+        item.inWatchlist = !item.inWatchlist;
+        const key = item.type === 'show' ? 'shows' : 'movies';
+        enqueueSync(
+          'POST',
+          '/sync/watchlist' + (item.inWatchlist ? '' : '/remove'),
+          (item.inWatchlist ? 'Add ' : 'Remove ') + item.title + (item.inWatchlist ? ' to' : ' from') + ' Watchlist',
+          { [key]: [{ ids: { trakt: item.traktId } }] }
+        );
+        saveState();
+        showToast(item.inWatchlist ? 'Added to Watchlist' : 'Removed from Watchlist', item.inWatchlist ? 'success' : 'info');
+        renderCurrentView();
+        refreshOpenDetail(itemId);
+      }
+
+      function toggleFavorite(itemId) {
+        const item = findItem(itemId);
+        if (!item) return;
+        item.isFavorite = !item.isFavorite;
+        const key = item.type === 'show' ? 'shows' : 'movies';
+        enqueueSync(
+          'POST',
+          '/sync/favorites' + (item.isFavorite ? '' : '/remove'),
+          (item.isFavorite ? 'Favorite ' : 'Unfavorite ') + item.title,
+          { [key]: [{ ids: { trakt: item.traktId } }] }
+        );
+        saveState();
+        showToast(item.isFavorite ? 'Added to Favorites' : 'Removed from Favorites', item.isFavorite ? 'success' : 'info');
+        renderCurrentView();
+        refreshOpenDetail(itemId);
+      }
+
+      function toggleMovieWatched(itemId) {
+        const item = findItem(itemId);
+        if (!item || item.type !== 'movie') return;
+        item.watched = !item.watched;
+        item.watchedAt = item.watched ? new Date().toISOString() : null;
+        if (item.watched) {
+          logActivity(item.id, 'Watched ' + item.title, 'movie');
+        }
+        enqueueSync(
+          'POST',
+          '/sync/history' + (item.watched ? '' : '/remove'),
+          (item.watched ? 'Mark watched: ' : 'Unwatch: ') + item.title,
+          { movies: [{ ids: { trakt: item.traktId } }] }
+        );
+        saveState();
+        showToast(item.watched ? 'Marked "' + item.title + '" as watched!' : 'Removed from watched history', item.watched ? 'success' : 'info');
+        renderCurrentView();
+        refreshOpenDetail(itemId);
+      }
+
+      function toggleEpisodeWatched(itemId, season, number) {
+        const item = findItem(itemId);
+        if (!item || item.type !== 'show') return;
+        const ep = item.episodes.find(function (e) { return e.season === season && e.number === number; });
+        if (!ep) return;
+        ep.watched = !ep.watched;
+        ep.watchedAt = ep.watched ? new Date().toISOString() : null;
+        if (ep.watched) {
+          logActivity(item.id, 'Watched ' + item.title + ' S' + ep.season + 'E' + ep.number + ' — ' + ep.title, 'episode');
+        }
+        enqueueSync(
+          'POST',
+          '/sync/history' + (ep.watched ? '' : '/remove'),
+          (ep.watched ? 'Mark watched: ' : 'Unwatch: ') + item.title + ' S' + season + 'E' + number,
+          { shows: [{ ids: { trakt: item.traktId }, seasons: [{ number: season, episodes: [{ number: number }] }] }] }
+        );
+        saveState();
+        showToast(ep.watched ? 'Marked S' + season + 'E' + number + ' watched!' : 'Unmarked S' + season + 'E' + number, ep.watched ? 'success' : 'info');
+        renderCurrentView();
+        refreshOpenDetail(itemId);
+      }
+
+      function markAllEpisodesWatched(itemId, watchedFlag) {
+        const item = findItem(itemId);
+        if (!item || item.type !== 'show') return;
+        const now = new Date().toISOString();
+        item.episodes.forEach(function (ep) {
+          ep.watched = watchedFlag;
+          ep.watchedAt = watchedFlag ? now : null;
+        });
+        if (watchedFlag) logActivity(item.id, 'Completed all episodes of ' + item.title, 'episode');
+        enqueueSync(
+          'POST',
+          '/sync/history' + (watchedFlag ? '' : '/remove'),
+          (watchedFlag ? 'Complete show: ' : 'Reset show: ') + item.title,
+          { shows: [{ ids: { trakt: item.traktId } }] }
+        );
+        saveState();
+        showToast(watchedFlag ? 'Completed "' + item.title + '"!' : 'Reset episode progress', 'success');
+        renderCurrentView();
+        refreshOpenDetail(itemId);
+      }
+
+      function setUserRating(itemId, ratingVal) {
+        const item = findItem(itemId);
+        if (!item) return;
+        const next = item.userRating === ratingVal ? 0 : ratingVal;
+        item.userRating = next;
+        const key = item.type === 'show' ? 'shows' : 'movies';
+        enqueueSync(
+          'POST',
+          '/sync/ratings' + (next > 0 ? '' : '/remove'),
+          (next > 0 ? 'Rate ' + item.title + ' ' + next + '/10' : 'Remove rating: ' + item.title),
+          { [key]: [{ ids: { trakt: item.traktId }, rating: next || undefined }] }
+        );
+        saveState();
+        showToast(next > 0 ? 'Rated ' + item.title + ' ' + next + '/10' : 'Cleared rating', 'success');
+        renderCurrentView();
+        refreshOpenDetail(itemId);
+      }
+
+      function saveItemNote(itemId, noteText) {
+        const item = findItem(itemId);
+        if (!item) return;
+        item.note = String(noteText || '').trim();
+        saveState();
+        showToast('Personal note saved locally.', 'success');
+      }
+
+      function slugifyListName(name) {
+        return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'custom-list';
+      }
+
+      function createCustomList(name, description) {
+        const cleanName = String(name || '').trim();
+        if (!cleanName) {
+          showToast('Please enter a list name.', 'warning');
+          return null;
+        }
+        const newList = {
+          id: 'list-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          name: cleanName,
+          description: String(description || '').trim(),
+          itemIds: [],
+          traktSlug: slugifyListName(cleanName),
+          createdAt: new Date().toISOString()
+        };
+        state.customLists.push(newList);
+        enqueueSync('POST', '/users/me/lists', 'Create list "' + cleanName + '"', {
+          name: cleanName,
+          description: newList.description,
+          privacy: 'private',
+          allow_comments: true
+        });
+        saveState();
+        showToast('Created collection "' + cleanName + '"', 'success');
+        return newList;
+      }
+
+      function deleteCustomList(listId) {
+        const list = state.customLists.find(function (l) { return l.id === listId; });
+        if (!list) return;
+        openConfirm(
+          'Delete "' + list.name + '"?',
+          'This removes the collection from your library. Your watched history and ratings stay untouched.',
+          function () {
+            state.customLists = state.customLists.filter(function (l) { return l.id !== listId; });
+            if (state.watchlistTab === 'list:' + listId) state.watchlistTab = 'all';
+            enqueueSync('DELETE', '/users/me/lists/' + list.traktSlug, 'Delete list "' + list.name + '"', null);
+            saveState();
+            renderCurrentView();
+            showToast('Deleted "' + list.name + '"', 'info');
+          }
+        );
+      }
+
+      function toggleItemInCustomList(listId, itemId) {
+        const list = state.customLists.find(function (l) { return l.id === listId; });
+        const item = findItem(itemId);
+        if (!list || !item) return;
+        const exists = list.itemIds.indexOf(itemId) !== -1;
+        if (exists) {
+          list.itemIds = list.itemIds.filter(function (id) { return id !== itemId; });
+        } else {
+          list.itemIds.push(itemId);
+        }
+        const key = item.type === 'show' ? 'shows' : 'movies';
+        enqueueSync(
+          'POST',
+          '/users/me/lists/' + list.traktSlug + '/items' + (exists ? '/remove' : ''),
+          (exists ? 'Remove "' : 'Add "') + item.title + (exists ? '" from "' : '" to "') + list.name + '"',
+          { [key]: [{ ids: { trakt: item.traktId } }] }
+        );
+        saveState();
+        showToast(exists ? 'Removed from "' + list.name + '"' : 'Added to "' + list.name + '"', exists ? 'info' : 'success');
+        renderCurrentView();
+        refreshOpenDetail(itemId);
+      }
+
+      /* Scrobble / Check-In Bar */
+      function startScrobble(itemId) {
+        const item = findItem(itemId);
+        if (!item) return;
+        let label = item.title;
+        if (item.type === 'show') {
+          const prog = getShowProgress(item);
+          if (prog.nextEp) {
+            label = item.title + ' · S' + prog.nextEp.season + 'E' + prog.nextEp.number + ' ' + prog.nextEp.title;
+          }
+        }
+        state.scrobble = {
+          itemId: item.id,
+          label: label,
+          startedAt: Date.now(),
+          paused: false,
+          progressPct: 12
+        };
+        saveState();
+        ensureScrobbleLoop();
+        showToast('Checked in: ' + label, 'success');
+        renderCurrentView();
+      }
+
+      function stopScrobble(markWatched) {
+        const sc = state.scrobble;
+        if (!sc) return;
+        const item = findItem(sc.itemId);
+        state.scrobble = null;
+        if (markWatched && item) {
+          if (item.type === 'movie' && !item.watched) {
+            toggleMovieWatched(item.id);
+          } else if (item.type === 'show') {
+            const prog = getShowProgress(item);
+            if (prog.nextEp) {
+              toggleEpisodeWatched(item.id, prog.nextEp.season, prog.nextEp.number);
+            }
+          }
+        }
+        saveState();
+        renderCurrentView();
+      }
+
+      function ensureScrobbleLoop() {
+        if (scrobbleInterval) clearInterval(scrobbleInterval);
+        scrobbleInterval = setInterval(function () {
+          if (!state.scrobble || state.scrobble.paused) return;
+          state.scrobble.progressPct = Math.min(100, state.scrobble.progressPct + 0.8);
+          const bar = document.getElementById('scrobble-progress-bar');
+          const lbl = document.getElementById('scrobble-progress-pct');
+          if (bar) bar.style.width = state.scrobble.progressPct.toFixed(1) + '%';
+          if (lbl) lbl.textContent = Math.round(state.scrobble.progressPct) + '%';
+        }, 1000);
+      }
+
+      /* =========================================================================
+         7. POSTER ARTWORK & MEDIA CARD COMPONENTS
+      ========================================================================= */
+      function renderPosterArtwork(item, sizeClass) {
+        const pal = Array.isArray(item.palette) ? item.palette : ['#111827', '#1f2937', '#ed1c24'];
+        const c1 = pal[0], c2 = pal[1], accent = pal[2];
+        const primaryGenre = (item.genres && item.genres[0]) || 'Drama';
+        let motifSvg = '';
+        if (primaryGenre === 'Sci-Fi') {
+          motifSvg = '<circle cx="100" cy="108" r="56" fill="none" stroke="' + accent + '" stroke-opacity="0.45" stroke-width="2"/><ellipse cx="100" cy="108" rx="74" ry="22" fill="none" stroke="' + accent + '" stroke-opacity="0.55" stroke-width="1.5" transform="rotate(-18 100 108)"/><circle cx="100" cy="108" r="18" fill="' + accent + '" fill-opacity="0.28"/>';
+        } else if (primaryGenre === 'Action' || primaryGenre === 'Thriller') {
+          motifSvg = '<path d="M25 200 L175 40 M50 220 L190 80 M10 165 L145 25" stroke="' + accent + '" stroke-opacity="0.3" stroke-width="6"/><polygon points="100,48 138,140 62,140" fill="' + accent + '" fill-opacity="0.22"/>';
+        } else if (primaryGenre === 'Animation') {
+          motifSvg = '<circle cx="72" cy="88" r="38" fill="' + accent + '" fill-opacity="0.28"/><circle cx="132" cy="128" r="28" fill="#38bdf8" fill-opacity="0.25"/><rect x="58" y="64" width="84" height="84" rx="22" fill="none" stroke="#fff" stroke-opacity="0.25" stroke-width="2"/>';
+        } else {
+          motifSvg = '<rect x="34" y="54" width="132" height="106" rx="18" fill="none" stroke="' + accent + '" stroke-opacity="0.35" stroke-width="2"/><circle cx="100" cy="107" r="34" fill="' + accent + '" fill-opacity="0.2"/>';
+        }
+
+        const prog = getShowProgress(item);
+        const typeBadge = item.type === 'show' ? 'TV' : 'FILM';
+        const gradId = 'pg-' + item.id.replace(/[^a-zA-Z0-9]/g, '') + '-' + Math.floor(Math.random() * 9999);
+        const tmdbPath = getCachedTmdbPoster(item);
+        const hasPoster = Boolean(tmdbPath);
+
+        return (
+          '<div class="relative w-full ' + (sizeClass || 'aspect-[2/3]') + ' overflow-hidden rounded-xl select-none" style="background: linear-gradient(155deg, ' + c1 + ' 0%, ' + c2 + ' 100%);">' +
+            '<svg viewBox="0 0 200 300" class="w-full h-full block" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+              '<defs><radialGradient id="' + gradId + '" cx="50%" cy="32%" r="65%">' +
+                '<stop offset="0%" stop-color="' + accent + '" stop-opacity="0.32"/>' +
+                '<stop offset="100%" stop-color="#000" stop-opacity="0"/>' +
+              '</radialGradient></defs>' +
+              '<rect width="200" height="300" fill="url(#' + gradId + ')"/>' +
+              motifSvg +
+              '<rect y="185" width="200" height="115" fill="rgba(7,7,11,0.58)"/>' +
+            '</svg>' +
+            '<div class="absolute inset-x-0 bottom-0 p-3 flex flex-col justify-end z-0">' +
+              '<h4 class="font-extrabold text-white text-sm leading-tight line-clamp-2 drop-shadow">' + esc(item.title) + '</h4>' +
+              '<div class="mt-1 flex items-center justify-between text-[11px] font-medium text-white/75">' +
+                '<span>' + esc(item.year) + '</span>' +
+                '<span>' + esc(primaryGenre) + '</span>' +
+              '</div>' +
+            '</div>' +
+            (hasPoster
+              ? '<img src="https://image.tmdb.org/t/p/w500' + esc(tmdbPath) + '" alt="' + esc(item.title) + ' poster" loading="lazy" onerror="this.remove()" class="poster-tmdb-img absolute inset-0 w-full h-full object-cover z-[1]" />'
+              : '') +
+            '<div class="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1 z-[2]">' +
+              '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-black/60 text-white backdrop-blur-md">' + typeBadge + '</span>' +
+              '<span class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-black/60 text-amber-300 backdrop-blur-md">★ ' + Number(item.rating || 0).toFixed(1) + '</span>' +
+            '</div>' +
+            (item.type === 'show' && prog.watched > 0
+              ? '<div class="absolute inset-x-0 bottom-0 p-2.5 z-[2] ' + (hasPoster ? 'bg-gradient-to-t from-black/80 via-black/35 to-transparent pt-6' : '') + '">' +
+                  '<div class="h-1.5 w-full rounded-full bg-white/25 overflow-hidden">' +
+                    '<div class="h-full rounded-full ' + (prog.completed ? 'bg-emerald-400' : 'bg-trakt-red') + '" style="width:' + prog.pct + '%"></div>' +
+                  '</div>' +
+                '</div>'
+              : '') +
+          '</div>'
+        );
+      }
+
+      function renderMediaCard(item) {
+        const prog = getShowProgress(item);
+        return (
+          '<article class="group rounded-2xl bg-white dark:bg-trakt-surface border border-slate-200/80 dark:border-trakt-border p-2.5 flex flex-col gap-2.5 hover:border-trakt-red/50 transition-all hover:shadow-lg">' +
+            '<button data-open-detail="' + esc(item.id) + '" class="block w-full text-left focus:outline-none">' +
+              renderPosterArtwork(item, 'aspect-[2/3]') +
+            '</button>' +
+            '<div class="px-0.5 flex-1 flex flex-col justify-between gap-2">' +
+              '<button data-open-detail="' + esc(item.id) + '" class="text-left focus:outline-none">' +
+                '<h3 class="font-bold text-sm text-slate-900 dark:text-white leading-snug line-clamp-2 group-hover:text-trakt-red transition-colors">' + esc(item.title) + '</h3>' +
+                '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">' + esc(item.year) + ' · ' + esc(item.runtime) + 'm' + (item.type === 'show' ? ' · ' + prog.watched + '/' + prog.total + ' ep' : (item.watched ? ' · Watched' : '')) + '</p>' +
+              '</button>' +
+              '<div class="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-trakt-border/60">' +
+                '<button data-toggle-watchlist="' + esc(item.id) + '" class="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors ' +
+                  (item.inWatchlist ? 'bg-trakt-red/15 text-trakt-red' : 'bg-slate-100 dark:bg-trakt-elevated text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700') + '">' +
+                  (item.inWatchlist ? '✓ Listed' : '+ Watchlist') +
+                '</button>' +
+                (item.type === 'movie'
+                  ? '<button data-toggle-movie="' + esc(item.id) + '" title="Toggle watched" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors ' +
+                      (item.watched ? 'bg-emerald-500/15 text-emerald-500' : 'bg-slate-100 dark:bg-trakt-elevated text-slate-500 hover:text-emerald-500') + '">' +
+                      (item.watched ? '✓' : '○') +
+                    '</button>'
+                  : '<button data-toggle-fav="' + esc(item.id) + '" title="Toggle favorite" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors ' +
+                      (item.isFavorite ? 'bg-rose-500/15 text-rose-500' : 'bg-slate-100 dark:bg-trakt-elevated text-slate-400 hover:text-rose-500') + '">' +
+                      (item.isFavorite ? '♥' : '♡') +
+                    '</button>'
+                ) +
+              '</div>' +
+            '</div>' +
+          '</article>'
+        );
+      }
+
+      /* =========================================================================
+         8. NAVIGATION CHROME & VIEWS
+      ========================================================================= */
+      const NAV_ITEMS = [
+        { id: 'home', label: 'Up Next', short: 'Next', icon: 'M5 3l14 9-14 9V3z' },
+        { id: 'discover', label: 'Discover', short: 'Explore', icon: 'M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm3.5 6.5l-2 5-5 2 2-5 5-2z' },
+        { id: 'watchlist', label: 'Library', short: 'Library', icon: 'M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z' },
+        { id: 'calendar', label: 'Calendar', short: 'Airing', icon: 'M3 4h18v18H3zM16 2v4M8 2v4M3 10h18' },
+        { id: 'stats', label: 'Analytics', short: 'Stats', icon: 'M18 20V10M12 20V4M6 20v-6' },
+        { id: 'settings', label: 'Sync & PWA', short: 'Sync', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-2.5l1.6-1.2-1.5-2.6-1.9.3a6.5 6.5 0 0 0-1.6-.9l-.5-1.9h-3l-.5 1.9a6.5 6.5 0 0 0-1.6.9l-1.9-.3L5 11.3l1.6 1.2a6.5 6.5 0 0 0 0 1.8L5 15.5l1.5 2.6 1.9-.3c.5.4 1 .7 1.6.9l.5 1.9h3l.5-1.9c.6-.2 1.1-.5 1.6-.9l1.9.3 1.5-2.6-1.6-1.2a6.5 6.5 0 0 0 0-1.8z' }
+      ];
+
+      function updateGlobalChrome() {
+        const isDark = state.theme === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
+
+        // Online/Offline pill
+        const online = getEffectiveOnline();
+        const dot = document.getElementById('status-dot');
+        const lbl = document.getElementById('status-label');
+        const toggleBtn = document.getElementById('btn-toggle-offline');
+        if (dot && lbl && toggleBtn) {
+          dot.className = 'w-2 h-2 rounded-full ' + (online ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse');
+          lbl.textContent = online ? 'Online' : (state.offlineSimulated ? 'Offline Sim' : 'Offline');
+          toggleBtn.className = 'hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors ' +
+            (online
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+              : 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300');
+        }
+
+        // Sync Banner
+        const banner = document.getElementById('sync-banner');
+        const bannerText = document.getElementById('sync-banner-text');
+        const qLen = state.syncQueue.length;
+        if (banner && bannerText) {
+          if (!online || qLen > 0) {
+            banner.classList.remove('hidden');
+            bannerText.textContent = !online
+              ? 'Offline mode active — ' + qLen + ' queued mutation' + (qLen === 1 ? '' : 's') + ' stored safely on device.'
+              : qLen + ' pending change' + (qLen === 1 ? '' : 's') + ' ready to sync with Trakt.';
+          } else {
+            banner.classList.add('hidden');
+          }
+        }
+
+        // Desktop nav
+        const dNav = document.getElementById('desktop-nav-strip');
+        if (dNav) {
+          dNav.innerHTML = NAV_ITEMS.map(function (n) {
+            const active = state.route === n.id;
+            const badge = n.id === 'settings' && qLen > 0
+              ? '<span class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950">' + qLen + '</span>'
+              : '';
+            return (
+              '<button data-nav="' + n.id + '" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ' +
+                (active
+                  ? 'bg-trakt-red text-white shadow-sm shadow-trakt-red/25'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-trakt-elevated') + '">' +
+                '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + n.icon + '"></path></svg>' +
+                '<span>' + n.label + '</span>' + badge +
+              '</button>'
+            );
+          }).join('');
+        }
+
+        // Mobile bottom nav
+        const mNav = document.getElementById('mobile-nav-strip');
+        if (mNav) {
+          mNav.innerHTML = NAV_ITEMS.map(function (n) {
+            const active = state.route === n.id;
+            return (
+              '<button data-nav="' + n.id + '" class="relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-semibold transition-colors ' +
+                (active ? 'text-trakt-red' : 'text-slate-500 dark:text-slate-400') + '">' +
+                '<svg class="w-5 h-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (active ? '2.3' : '1.8') + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + n.icon + '"></path></svg>' +
+                '<span>' + n.short + '</span>' +
+                (n.id === 'settings' && qLen > 0 ? '<span class="absolute top-1 right-2.5 w-2 h-2 rounded-full bg-amber-400"></span>' : '') +
+              '</button>'
+            );
+          }).join('');
+        }
+      }
+
+      /* VIEW 1: UP NEXT (HOME) */
+      function renderHomeView() {
+        const upNextShows = state.items.filter(function (i) {
+          return i.type === 'show' && Boolean(getShowProgress(i).nextEp);
+        });
+        const epWatchedTotal = state.items.reduce(function (sum, i) {
+          return sum + (i.type === 'show' ? getShowProgress(i).watched : 0);
+        }, 0);
+        const mvWatchedTotal = state.items.filter(function (i) { return i.type === 'movie' && i.watched; }).length;
+        const watchHours = Math.round(state.items.reduce(function (sum, i) {
+          if (i.type === 'movie') return sum + (i.watched ? (i.runtime || 110) : 0);
+          return sum + getShowProgress(i).watched * (i.runtime || 45);
+        }, 0) / 60);
+        const rated = state.items.filter(function (i) { return i.userRating > 0; });
+        const avgUserRating = rated.length ? (rated.reduce(function (s, i) { return s + i.userRating; }, 0) / rated.length).toFixed(1) : '—';
+
+        const q = state.searchQuery.trim().toLowerCase();
+        const filteredUpNext = q ? upNextShows.filter(function (s) { return s.title.toLowerCase().indexOf(q) !== -1; }) : upNextShows;
+        const sc = state.scrobble;
+
+        return (
+          '<div class="space-y-6 animate-fade-in">' +
+            '<section class="rounded-3xl p-5 sm:p-7 bg-gradient-to-br from-slate-900 via-trakt-surface to-indigo-950 text-white border border-slate-800 shadow-xl relative overflow-hidden">' +
+              '<div class="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-trakt-red/20 blur-3xl pointer-events-none"></div>' +
+              '<div class="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">' +
+                '<div class="space-y-2 max-w-xl">' +
+                  '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/10 text-rose-200">' +
+                    (state.apiConfig.username ? '@' + esc(state.apiConfig.username) + ' · Trakt Live' : 'Offline-First Sandbox · Trakt API v2 Ready') +
+                  '</span>' +
+                  '<h1 class="text-2xl sm:text-3xl font-black tracking-tight">Welcome back to your watch queue</h1>' +
+                  '<p class="text-xs sm:text-sm text-slate-300 leading-relaxed">Track episodes, scrobble in real time, organize custom multi-lists, and sync effortlessly even when you drop offline.</p>' +
+                '</div>' +
+                '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">' +
+                  '<div class="px-4 py-3 rounded-2xl bg-white/10 backdrop-blur-sm text-center"><p class="text-xl font-black">' + epWatchedTotal + '</p><p class="text-[10px] uppercase tracking-wider text-slate-300">Episodes</p></div>' +
+                  '<div class="px-4 py-3 rounded-2xl bg-white/10 backdrop-blur-sm text-center"><p class="text-xl font-black">' + mvWatchedTotal + '</p><p class="text-[10px] uppercase tracking-wider text-slate-300">Movies</p></div>' +
+                  '<div class="px-4 py-3 rounded-2xl bg-white/10 backdrop-blur-sm text-center"><p class="text-xl font-black">' + watchHours + 'h</p><p class="text-[10px] uppercase tracking-wider text-slate-300">Watched</p></div>' +
+                  '<div class="px-4 py-3 rounded-2xl bg-white/10 backdrop-blur-sm text-center"><p class="text-xl font-black text-amber-300">' + avgUserRating + '</p><p class="text-[10px] uppercase tracking-wider text-slate-300">Avg Score</p></div>' +
+                '</div>' +
+              '</div>' +
+            '</section>' +
+
+            (sc ? (
+              '<section class="rounded-2xl p-4 bg-white dark:bg-trakt-surface border border-trakt-red/40 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">' +
+                '<div class="flex-1 min-w-0">' +
+                  '<div class="flex items-center gap-2">' +
+                    '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-trakt-red text-white">' + (sc.paused ? 'Paused' : 'Now Playing') + '</span>' +
+                    '<span class="text-xs font-bold text-slate-900 dark:text-white truncate">' + esc(sc.label) + '</span>' +
+                  '</div>' +
+                  '<div class="mt-2.5 flex items-center gap-3">' +
+                    '<div class="flex-1 h-2 rounded-full bg-slate-200 dark:bg-trakt-elevated overflow-hidden">' +
+                      '<div id="scrobble-progress-bar" class="h-full bg-gradient-to-r from-trakt-red to-trakt-violet rounded-full transition-all duration-500" style="width:' + sc.progressPct.toFixed(1) + '%"></div>' +
+                    '</div>' +
+                    '<span id="scrobble-progress-pct" class="text-[11px] font-bold text-slate-500 w-9 text-right">' + Math.round(sc.progressPct) + '%</span>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="flex items-center gap-2 shrink-0">' +
+                  '<button id="btn-scrobble-pause" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-trakt-elevated text-slate-700 dark:text-slate-200">' + (sc.paused ? 'Resume' : 'Pause') + '</button>' +
+                  '<button id="btn-scrobble-finish" class="px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white">Finish & Log</button>' +
+                  '<button id="btn-scrobble-cancel" class="px-3 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-red-500">Stop</button>' +
+                '</div>' +
+              '</section>'
+            ) : '') +
+
+            '<section class="space-y-4">' +
+              '<div class="flex items-center justify-between">' +
+                '<h2 class="text-lg font-extrabold text-slate-900 dark:text-white">Up Next to Watch</h2>' +
+                '<button data-nav="discover" class="text-xs font-bold text-trakt-red hover:underline">Browse Discover →</button>' +
+              '</div>' +
+              (filteredUpNext.length === 0
+                ? '<div class="rounded-3xl border border-dashed border-slate-300 dark:border-trakt-border p-10 text-center">' +
+                    '<p class="font-bold text-slate-700 dark:text-slate-200">You’re all caught up!</p>' +
+                    '<p class="text-xs text-slate-500 mt-1">Explore Discover to start a new series.</p>' +
+                  '</div>'
+                : '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' +
+                    filteredUpNext.map(function (show) {
+                      const prog = getShowProgress(show);
+                      const ep = prog.nextEp;
+                      return (
+                        '<div class="rounded-2xl p-3.5 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border flex gap-4 hover:border-trakt-red/50 transition-colors">' +
+                          '<button data-open-detail="' + esc(show.id) + '" class="w-24 sm:w-28 shrink-0 focus:outline-none">' +
+                            renderPosterArtwork(show, 'aspect-[2/3]') +
+                          '</button>' +
+                          '<div class="flex-1 min-w-0 flex flex-col justify-between">' +
+                            '<div>' +
+                              '<div class="flex items-start justify-between gap-2">' +
+                                '<button data-open-detail="' + esc(show.id) + '" class="text-left focus:outline-none">' +
+                                  '<h3 class="font-extrabold text-base text-slate-900 dark:text-white hover:text-trakt-red transition-colors truncate">' + esc(show.title) + '</h3>' +
+                                '</button>' +
+                                '<span class="text-[11px] font-bold text-slate-400 shrink-0">' + prog.pct + '%</span>' +
+                              '</div>' +
+                              '<p class="text-xs font-semibold text-trakt-red mt-0.5">S' + ep.season + 'E' + ep.number + ' · ' + esc(ep.title) + '</p>' +
+                              '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">' + esc(show.network) + ' · ' + esc(show.runtime) + 'm · ' + (prog.total - prog.watched) + ' left</p>' +
+                              '<div class="mt-2.5 h-1.5 w-full rounded-full bg-slate-100 dark:bg-trakt-elevated overflow-hidden">' +
+                                '<div class="h-full bg-trakt-red rounded-full" style="width:' + prog.pct + '%"></div>' +
+                              '</div>' +
+                            '</div>' +
+                            '<div class="flex flex-wrap items-center gap-2 mt-3">' +
+                              '<button data-toggle-ep="' + esc(show.id) + ':' + ep.season + ':' + ep.number + '" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-trakt-red hover:bg-red-600 text-white transition-colors">✓ Mark Watched</button>' +
+                              '<button data-scrobble="' + esc(show.id) + '" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">▶ Check In</button>' +
+                            '</div>' +
+                          '</div>' +
+                        '</div>'
+                      );
+                    }).join('') +
+                  '</div>') +
+            '</section>' +
+          '</div>'
+        );
+      }
+
+      /* VIEW 2: DISCOVER */
+      function renderDiscoverView() {
+        const genresSet = { All: true };
+        state.items.forEach(function (item) {
+          (item.genres || []).forEach(function (g) { genresSet[g] = true; });
+        });
+        const genres = Object.keys(genresSet);
+        const q = state.searchQuery.trim().toLowerCase();
+
+        const filtered = state.items.filter(function (item) {
+          if (state.discoverFilter === 'trending' && item.category !== 'trending') return false;
+          if (state.discoverFilter === 'popular' && item.rating < 8.3) return false;
+          if (state.discoverFilter === 'movies' && item.type !== 'movie') return false;
+          if (state.discoverFilter === 'shows' && item.type !== 'show') return false;
+          if (state.discoverGenre !== 'All' && (item.genres || []).indexOf(state.discoverGenre) === -1) return false;
+          if (q) {
+            const hay = (item.title + ' ' + item.genres.join(' ') + ' ' + item.network + ' ' + item.overview).toLowerCase();
+            if (hay.indexOf(q) === -1) return false;
+          }
+          return true;
+        });
+
+        const filters = [
+          { id: 'all', label: 'All Titles' },
+          { id: 'trending', label: 'Trending' },
+          { id: 'popular', label: 'Top Rated' },
+          { id: 'shows', label: 'TV Shows' },
+          { id: 'movies', label: 'Movies' }
+        ];
+
+        return (
+          '<div class="space-y-5 animate-fade-in">' +
+            '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+              '<div>' +
+                '<h1 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Discover</h1>' +
+                '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Browse trending movies & TV shows or pull live data from Trakt API v2.</p>' +
+              '</div>' +
+              '<button id="btn-fetch-live" class="self-start sm:self-center px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 transition-opacity">↻ Fetch Live Trending</button>' +
+            '</div>' +
+
+            '<div class="flex flex-wrap items-center gap-2">' +
+              filters.map(function (f) {
+                const active = state.discoverFilter === f.id;
+                return '<button data-discover-filter="' + f.id + '" class="px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ' +
+                  (active ? 'bg-trakt-red text-white shadow-sm' : 'bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border text-slate-600 dark:text-slate-300') + '">' + f.label + '</button>';
+              }).join('') +
+            '</div>' +
+
+            '<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">' +
+              genres.map(function (g) {
+                const active = state.discoverGenre === g;
+                return '<button data-discover-genre="' + esc(g) + '" class="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ' +
+                  (active ? 'bg-trakt-violet text-white' : 'bg-slate-200/70 dark:bg-trakt-elevated text-slate-600 dark:text-slate-300') + '">' + esc(g) + '</button>';
+              }).join('') +
+            '</div>' +
+
+            (filtered.length === 0
+              ? '<div class="rounded-3xl border border-dashed border-slate-300 dark:border-trakt-border p-12 text-center"><p class="font-bold text-slate-700 dark:text-slate-200">No matches found</p><p class="text-xs text-slate-500 mt-1">Try switching filters or clearing your search query.</p></div>'
+              : '<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4">' + filtered.map(renderMediaCard).join('') + '</div>') +
+          '</div>'
+        );
+      }
+
+      /* VIEW 3: LIBRARY & CUSTOM COLLECTIONS */
+      function renderWatchlistView() {
+        const q = state.searchQuery.trim().toLowerCase();
+        const activeCustomList = state.watchlistTab.indexOf('list:') === 0
+          ? state.customLists.find(function (l) { return l.id === state.watchlistTab.slice(5); })
+          : null;
+        if (state.watchlistTab.indexOf('list:') === 0 && !activeCustomList) {
+          state.watchlistTab = 'all';
+        }
+
+        let list = state.items.filter(function (item) {
+          const prog = getShowProgress(item);
+          if (activeCustomList) return activeCustomList.itemIds.indexOf(item.id) !== -1;
+          if (state.watchlistTab === 'all') return item.inWatchlist;
+          if (state.watchlistTab === 'movie') return item.inWatchlist && item.type === 'movie';
+          if (state.watchlistTab === 'show') return item.inWatchlist && item.type === 'show';
+          if (state.watchlistTab === 'completed') return prog.completed;
+          if (state.watchlistTab === 'favorites') return item.isFavorite;
+          return true;
+        });
+
+        if (q) list = list.filter(function (i) { return i.title.toLowerCase().indexOf(q) !== -1; });
+
+        list.sort(function (a, b) {
+          if (state.watchlistSort === 'title') return a.title.localeCompare(b.title);
+          if (state.watchlistSort === 'year') return b.year - a.year;
+          if (state.watchlistSort === 'runtime') return a.runtime - b.runtime;
+          return b.rating - a.rating;
+        });
+
+        const counts = {
+          all: state.items.filter(function (i) { return i.inWatchlist; }).length,
+          movie: state.items.filter(function (i) { return i.inWatchlist && i.type === 'movie'; }).length,
+          show: state.items.filter(function (i) { return i.inWatchlist && i.type === 'show'; }).length,
+          completed: state.items.filter(function (i) { return getShowProgress(i).completed; }).length,
+          favorites: state.items.filter(function (i) { return i.isFavorite; }).length
+        };
+
+        return (
+          '<div class="space-y-6 animate-fade-in">' +
+            '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">' +
+              '<div>' +
+                '<h1 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Library & Collections</h1>' +
+                '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Manage your Watchlist, favorites, completed titles, and custom multi-lists.</p>' +
+              '</div>' +
+              '<div class="flex items-center gap-2 flex-wrap">' +
+                '<button data-open-new-list="true" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-trakt-red hover:bg-red-600 text-white shadow-sm transition-colors">+ New List</button>' +
+                '<select id="select-watchlist-sort" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border text-slate-700 dark:text-slate-200 focus:outline-none focus:border-trakt-red">' +
+                  '<option value="rating"' + (state.watchlistSort === 'rating' ? ' selected' : '') + '>Sort: Highest Rated</option>' +
+                  '<option value="year"' + (state.watchlistSort === 'year' ? ' selected' : '') + '>Sort: Release Year</option>' +
+                  '<option value="title"' + (state.watchlistSort === 'title' ? ' selected' : '') + '>Sort: Title (A–Z)</option>' +
+                  '<option value="runtime"' + (state.watchlistSort === 'runtime' ? ' selected' : '') + '>Sort: Shortest Runtime</option>' +
+                '</select>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="space-y-2.5">' +
+              '<div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">' +
+                [
+                  { id: 'all', label: 'Watchlist' },
+                  { id: 'show', label: 'TV Shows' },
+                  { id: 'movie', label: 'Movies' },
+                  { id: 'completed', label: 'Completed' },
+                  { id: 'favorites', label: 'Favorites' }
+                ].map(function (t) {
+                  const active = state.watchlistTab === t.id;
+                  return '<button data-watchlist-tab="' + t.id + '" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ' +
+                    (active ? 'bg-trakt-red text-white shadow-sm' : 'bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border text-slate-600 dark:text-slate-300') + '">' +
+                    '<span>' + t.label + '</span>' +
+                    '<span class="px-1.5 py-0.5 rounded-md text-[10px] ' + (active ? 'bg-white/25' : 'bg-slate-100 dark:bg-trakt-elevated') + '">' + counts[t.id] + '</span>' +
+                  '</button>';
+                }).join('') +
+              '</div>' +
+
+              (state.customLists.length > 0
+                ? '<div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">' +
+                    '<span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">Custom Lists:</span>' +
+                    state.customLists.map(function (cl) {
+                      const active = activeCustomList && activeCustomList.id === cl.id;
+                      return '<button data-watchlist-tab="list:' + esc(cl.id) + '" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ' +
+                        (active ? 'bg-violet-600 text-white shadow-sm' : 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/20 hover:bg-violet-500/20') + '">' +
+                        '<span>' + esc(cl.name) + '</span>' +
+                        '<span class="px-1.5 py-0.5 rounded-full text-[10px] ' + (active ? 'bg-white/25' : 'bg-violet-500/15') + '">' + cl.itemIds.length + '</span>' +
+                      '</button>';
+                    }).join('') +
+                  '</div>'
+                : '') +
+            '</div>' +
+
+            (activeCustomList
+              ? '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-violet-500/10 border border-violet-500/25">' +
+                  '<div>' +
+                    '<h2 class="font-bold text-sm text-slate-900 dark:text-white">' + esc(activeCustomList.name) + '</h2>' +
+                    '<p class="text-xs text-slate-600 dark:text-slate-300 mt-0.5">' + esc(activeCustomList.description || 'Custom collection — add or remove titles from any movie or show detail modal.') + '</p>' +
+                  '</div>' +
+                  '<button data-delete-custom-list="' + esc(activeCustomList.id) + '" class="self-start sm:self-center px-3 py-1.5 rounded-xl text-xs font-semibold text-red-500 bg-red-500/10 hover:bg-red-500/20 transition-colors shrink-0">Delete List</button>' +
+                '</div>'
+              : '') +
+
+            (list.length === 0
+              ? '<div class="rounded-3xl border border-dashed border-slate-300 dark:border-trakt-border p-12 text-center">' +
+                  '<p class="font-bold text-slate-700 dark:text-slate-200">' + (activeCustomList ? 'No titles in this collection yet' : 'This list is empty') + '</p>' +
+                  '<p class="text-xs text-slate-500 mt-1">' + (activeCustomList ? 'Open any title in Discover and toggle this collection pill inside its details modal.' : 'Browse Discover to add movies and shows to your collection.') + '</p>' +
+                  '<button data-nav="discover" class="mt-4 px-4 py-2 rounded-xl text-xs font-semibold bg-trakt-red text-white">Explore Discover</button>' +
+                '</div>'
+              : '<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4">' + list.map(renderMediaCard).join('') + '</div>') +
+          '</div>'
+        );
+      }
+
+      /* VIEW 4: RELEASE CALENDAR */
+      function renderCalendarView() {
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+        start.setDate(start.getDate() + state.calendarWeekOffset * 7 - 3);
+        const end = new Date(start);
+        end.setDate(end.getDate() + 14);
+
+        const entries = [];
+        state.items.forEach(function (item) {
+          if (item.type !== 'show') return;
+          (item.episodes || []).forEach(function (ep) {
+            const d = new Date(ep.airDate);
+            if (d >= start && d < end) {
+              entries.push({ show: item, ep: ep, date: d });
+            }
+          });
+        });
+        entries.sort(function (a, b) { return a.date - b.date; });
+
+        return (
+          '<div class="space-y-6 animate-fade-in">' +
+            '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+              '<div>' +
+                '<h1 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Release Calendar</h1>' +
+                '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Window: ' + formatShortDate(start.toISOString()) + ' – ' + formatShortDate(end.toISOString()) + '</p>' +
+              '</div>' +
+              '<div class="flex items-center gap-2">' +
+                '<button data-cal-shift="-1" class="px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border">← Prev</button>' +
+                '<button data-cal-shift="0" class="px-3 py-2 rounded-xl text-xs font-bold bg-trakt-red text-white">Today</button>' +
+                '<button data-cal-shift="1" class="px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border">Next →</button>' +
+              '</div>' +
+            '</div>' +
+            (entries.length === 0
+              ? '<div class="rounded-3xl border border-dashed border-slate-300 dark:border-trakt-border p-12 text-center"><p class="font-bold text-slate-700 dark:text-slate-200">No episodes airing in this 2-week window</p><p class="text-xs text-slate-500 mt-1">Shift backward or forward to view other weeks.</p></div>'
+              : '<div class="space-y-2.5">' +
+                  entries.map(function (entry) {
+                    const show = entry.show, ep = entry.ep;
+                    return (
+                      '<div class="rounded-2xl p-4 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+                        '<div class="flex items-center gap-3.5 min-w-0">' +
+                          '<div class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-trakt-elevated text-center shrink-0 min-w-[74px]">' +
+                            '<p class="text-[11px] font-bold text-trakt-red uppercase">' + entry.date.toLocaleDateString(undefined, { weekday: 'short' }) + '</p>' +
+                            '<p class="text-xs font-extrabold text-slate-900 dark:text-white">' + entry.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + '</p>' +
+                          '</div>' +
+                          '<div class="min-w-0">' +
+                            '<button data-open-detail="' + esc(show.id) + '" class="font-bold text-sm text-slate-900 dark:text-white hover:text-trakt-red truncate block text-left">' + esc(show.title) + '</button>' +
+                            '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">S' + ep.season + 'E' + ep.number + ' · ' + esc(ep.title) + ' · ' + esc(show.network) + '</p>' +
+                          '</div>' +
+                        '</div>' +
+                        '<button data-toggle-ep="' + esc(show.id) + ':' + ep.season + ':' + ep.number + '" class="self-start sm:self-center px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 transition-colors ' +
+                          (ep.watched ? 'bg-emerald-500/15 text-emerald-500' : 'bg-trakt-red hover:bg-red-600 text-white') + '">' +
+                          (ep.watched ? '✓ Watched' : 'Mark Watched') +
+                        '</button>' +
+                      '</div>'
+                    );
+                  }).join('') +
+                '</div>') +
+          '</div>'
+        );
+      }
+
+      /* VIEW 5: ANALYTICS (D3.js + Offline Fallback) */
+      function computeAnalyticsData() {
+        const genreMap = {};
+        state.items.forEach(function (item) {
+          const weight = item.type === 'movie' ? (item.watched ? 1 : 0) : getShowProgress(item).watched;
+          if (weight > 0) {
+            (item.genres || []).forEach(function (g) {
+              genreMap[g] = (genreMap[g] || 0) + weight;
+            });
+          }
+        });
+        const genreStats = Object.keys(genreMap).map(function (g) {
+          return { genre: g, count: genreMap[g] };
+        }).sort(function (a, b) { return b.count - a.count; }).slice(0, 6);
+
+        const days = [];
+        for (let i = 6; i >= 0; i--) {
+          const d = new Date();
+          d.setDate(d.getDate() - i);
+          const key = d.toISOString().slice(0, 10);
+          const label = d.toLocaleDateString(undefined, { weekday: 'short' });
+          const count = state.activityLog.filter(function (a) { return String(a.at || '').slice(0, 10) === key; }).length;
+          days.push({ label: label, count: count });
+        }
+        return { genreStats: genreStats, days: days };
+      }
+
+      function renderStatsView() {
+        const totalWatchedEp = state.items.reduce(function (s, i) { return s + (i.type === 'show' ? getShowProgress(i).watched : 0); }, 0);
+        const totalWatchedMv = state.items.filter(function (i) { return i.type === 'movie' && i.watched; }).length;
+        const totalHours = Math.round(state.items.reduce(function (s, i) {
+          if (i.type === 'movie') return s + (i.watched ? i.runtime : 0);
+          return s + getShowProgress(i).watched * i.runtime;
+        }, 0) / 60);
+
+        return (
+          '<div class="space-y-6 animate-fade-in">' +
+            '<div>' +
+              '<h1 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Analytics & History</h1>' +
+              '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Interactive D3.js breakdowns calculated from your local and synced watch activity.</p>' +
+            '</div>' +
+
+            '<div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">' +
+              '<div class="rounded-2xl p-4 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border"><p class="text-[11px] font-bold uppercase text-slate-400">Episodes Logged</p><p class="text-2xl font-black mt-1">' + totalWatchedEp + '</p></div>' +
+              '<div class="rounded-2xl p-4 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border"><p class="text-[11px] font-bold uppercase text-slate-400">Movies Logged</p><p class="text-2xl font-black mt-1">' + totalWatchedMv + '</p></div>' +
+              '<div class="rounded-2xl p-4 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border"><p class="text-[11px] font-bold uppercase text-slate-400">Total Watch Time</p><p class="text-2xl font-black mt-1">' + totalHours + ' hrs</p></div>' +
+              '<div class="rounded-2xl p-4 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border"><p class="text-[11px] font-bold uppercase text-slate-400">Custom Lists</p><p class="text-2xl font-black mt-1">' + state.customLists.length + '</p></div>' +
+            '</div>' +
+
+            '<div class="grid grid-cols-1 lg:grid-cols-2 gap-5">' +
+              '<section class="rounded-3xl p-5 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border">' +
+                '<h2 class="font-bold text-sm text-slate-900 dark:text-white mb-4">Top Watched Genres</h2>' +
+                '<div id="chart-genres" class="w-full min-h-[220px]"></div>' +
+              '</section>' +
+              '<section class="rounded-3xl p-5 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border">' +
+                '<h2 class="font-bold text-sm text-slate-900 dark:text-white mb-4">7-Day Activity</h2>' +
+                '<div id="chart-activity" class="w-full min-h-[220px]"></div>' +
+              '</section>' +
+            '</div>' +
+
+            '<section class="rounded-3xl p-5 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border space-y-3">' +
+              '<h2 class="font-bold text-sm text-slate-900 dark:text-white">Recent Watch History</h2>' +
+              (state.activityLog.length === 0
+                ? '<p class="text-xs text-slate-400">No history logged yet.</p>'
+                : '<div class="divide-y divide-slate-100 dark:divide-trakt-border/60">' +
+                    state.activityLog.slice(0, 12).map(function (a) {
+                      return '<div class="py-2.5 flex items-center justify-between gap-3 text-xs">' +
+                        '<button data-open-detail="' + esc(a.itemId) + '" class="font-semibold text-slate-800 dark:text-slate-100 hover:text-trakt-red text-left truncate">' + esc(a.label) + '</button>' +
+                        '<span class="text-[11px] text-slate-400 shrink-0">' + formatRelativeTime(a.at) + '</span>' +
+                      '</div>';
+                    }).join('') +
+                  '</div>') +
+            '</section>' +
+          '</div>'
+        );
+      }
+
+      function drawAnalyticsCharts() {
+        const gContainer = document.getElementById('chart-genres');
+        const aContainer = document.getElementById('chart-activity');
+        if (!gContainer || !aContainer) return;
+
+        const data = computeAnalyticsData();
+        const isDark = state.theme === 'dark';
+        const axisColor = isDark ? '#94a3b8' : '#475569';
+
+        // Clean fallback HTML bars if D3 CDN is unavailable offline
+        if (typeof window.d3 === 'undefined') {
+          const maxG = Math.max(1, Math.max.apply(null, data.genreStats.map(function (d) { return d.count; }).concat([1])));
+          gContainer.innerHTML = data.genreStats.length
+            ? '<div class="space-y-3">' + data.genreStats.map(function (d) {
+                return '<div><div class="flex justify-between text-xs mb-1"><span>' + esc(d.genre) + '</span><span class="font-bold">' + d.count + '</span></div>' +
+                  '<div class="h-2.5 rounded-full bg-slate-200 dark:bg-trakt-elevated overflow-hidden"><div class="h-full bg-trakt-red rounded-full" style="width:' + Math.round((d.count / maxG) * 100) + '%"></div></div></div>';
+              }).join('') + '</div>'
+            : '<p class="text-xs text-slate-400">Watch a title to populate genres.</p>';
+
+          const maxD = Math.max(1, Math.max.apply(null, data.days.map(function (d) { return d.count; }).concat([1])));
+          aContainer.innerHTML = '<div class="flex items-end justify-between gap-2 h-44 pt-4">' + data.days.map(function (d) {
+            return '<div class="flex-1 flex flex-col items-center gap-1 h-full justify-end">' +
+              '<div class="w-full max-w-[36px] rounded-t-lg bg-gradient-to-t from-trakt-violet to-trakt-red" style="height:' + Math.max(6, Math.round((d.count / maxD) * 100)) + '%"></div>' +
+              '<span class="text-[10px] text-slate-400">' + esc(d.label) + '</span>' +
+            '</div>';
+          }).join('') + '</div>';
+          return;
+        }
+
+        const d3 = window.d3;
+        gContainer.innerHTML = '';
+        if (data.genreStats.length === 0) {
+          gContainer.innerHTML = '<p class="text-xs text-slate-400">Watch a title to populate genre insights.</p>';
+        } else {
+          const w = Math.max(260, gContainer.clientWidth || 320);
+          const h = Math.max(200, data.genreStats.length * 36 + 20);
+          const margin = { top: 8, right: 28, bottom: 16, left: 86 };
+          const svg = d3.select(gContainer).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + w + ' ' + h);
+          const x = d3.scaleLinear().domain([0, d3.max(data.genreStats, function (d) { return d.count; }) || 1]).range([margin.left, w - margin.right]);
+          const y = d3.scaleBand().domain(data.genreStats.map(function (d) { return d.genre; })).range([margin.top, h - margin.bottom]).padding(0.32);
+
+          svg.selectAll('rect').data(data.genreStats).enter().append('rect')
+            .attr('x', margin.left)
+            .attr('y', function (d) { return y(d.genre); })
+            .attr('width', function (d) { return Math.max(6, x(d.count) - margin.left); })
+            .attr('height', y.bandwidth())
+            .attr('rx', 6)
+            .attr('fill', '#ed1c24');
+
+          svg.selectAll('text.lbl').data(data.genreStats).enter().append('text')
+            .attr('x', margin.left - 8)
+            .attr('y', function (d) { return y(d.genre) + y.bandwidth() / 2 + 4; })
+            .attr('text-anchor', 'end')
+            .attr('font-size', '11px')
+            .attr('font-weight', '600')
+            .attr('fill', axisColor)
+            .text(function (d) { return d.genre; });
+
+          svg.selectAll('text.val').data(data.genreStats).enter().append('text')
+            .attr('x', function (d) { return x(d.count) + 6; })
+            .attr('y', function (d) { return y(d.genre) + y.bandwidth() / 2 + 4; })
+            .attr('font-size', '11px')
+            .attr('font-weight', '700')
+            .attr('fill', axisColor)
+            .text(function (d) { return d.count; });
+        }
+
+        aContainer.innerHTML = '';
+        const aw = Math.max(260, aContainer.clientWidth || 320);
+        const ah = 210;
+        const am = { top: 18, right: 14, bottom: 28, left: 26 };
+        const asvg = d3.select(aContainer).append('svg').attr('width', '100%').attr('viewBox', '0 0 ' + aw + ' ' + ah);
+        const ax = d3.scaleBand().domain(data.days.map(function (d) { return d.label; })).range([am.left, aw - am.right]).padding(0.32);
+        const ay = d3.scaleLinear().domain([0, Math.max(3, d3.max(data.days, function (d) { return d.count; }) || 3)]).range([ah - am.bottom, am.top]);
+
+        asvg.selectAll('rect').data(data.days).enter().append('rect')
+          .attr('x', function (d) { return ax(d.label); })
+          .attr('y', function (d) { return ay(d.count); })
+          .attr('width', ax.bandwidth())
+          .attr('height', function (d) { return Math.max(2, ah - am.bottom - ay(d.count)); })
+          .attr('rx', 6)
+          .attr('fill', function (d) { return d.count > 0 ? '#7c3aed' : (isDark ? '#1b1f2c' : '#e2e8f0'); });
+
+        asvg.selectAll('text.dlbl').data(data.days).enter().append('text')
+          .attr('x', function (d) { return ax(d.label) + ax.bandwidth() / 2; })
+          .attr('y', ah - 8)
+          .attr('text-anchor', 'middle')
+          .attr('font-size', '11px')
+          .attr('fill', axisColor)
+          .text(function (d) { return d.label; });
+
+        asvg.selectAll('text.dval').data(data.days).enter().append('text')
+          .attr('x', function (d) { return ax(d.label) + ax.bandwidth() / 2; })
+          .attr('y', function (d) { return ay(d.count) - 5; })
+          .attr('text-anchor', 'middle')
+          .attr('font-size', '11px')
+          .attr('font-weight', '700')
+          .attr('fill', axisColor)
+          .text(function (d) { return d.count > 0 ? d.count : ''; });
+      }
+
+      /* VIEW 6: SYNC, TRAKT API v2, TMDB & PWA STARTER KIT */
+      function renderSettingsView() {
+        const cfg = state.apiConfig;
+        const da = state.deviceAuth;
+        const cachedPosterCount = Object.keys(state.tmdbPosters).filter(function (k) {
+          const v = state.tmdbPosters[k];
+          return typeof v === 'string' && v.charAt(0) === '/';
+        }).length;
+
+        return (
+          '<div class="space-y-6 animate-fade-in">' +
+            '<div>' +
+              '<h1 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Sync, Trakt API & PWA Studio</h1>' +
+              '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Connect Trakt API v2 (<code class="text-trakt-red">auth.trakt.tv</code>), load official TMDB posters, manage offline mutations, and download your PWA deployment kit.</p>' +
+            '</div>' +
+
+            '<div class="grid grid-cols-1 lg:grid-cols-2 gap-5">' +
+              '<section class="rounded-3xl p-5 sm:p-6 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border space-y-4">' +
+                '<div class="flex items-center justify-between gap-2">' +
+                  '<h2 class="font-bold text-base text-slate-900 dark:text-white">Trakt API v2 Connector</h2>' +
+                  '<span class="px-2.5 py-1 rounded-full text-[10px] font-bold ' + (cfg.accessToken ? 'bg-emerald-500/15 text-emerald-500' : 'bg-slate-100 dark:bg-trakt-elevated text-slate-500') + '">' +
+                    (cfg.accessToken ? 'Authenticated' : 'Demo Mode') +
+                  '</span>' +
+                '</div>' +
+                '<div class="space-y-3">' +
+                  '<div>' +
+                    '<label for="select-trakt-host" class="block text-xs font-semibold text-slate-500 mb-1">API Host</label>' +
+                    '<select id="select-trakt-host" class="w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated border border-transparent focus:border-trakt-red focus:outline-none">' +
+                      '<option value="https://api.trakt.tv"' + (cfg.host === 'https://api.trakt.tv' ? ' selected' : '') + '>Standard — https://api.trakt.tv</option>' +
+                      '<option value="https://apiz.trakt.tv"' + (cfg.host === 'https://apiz.trakt.tv' ? ' selected' : '') + '>Developer Premium — https://apiz.trakt.tv</option>' +
+                    '</select>' +
+                  '</div>' +
+                  '<div>' +
+                    '<label for="input-trakt-client-id" class="block text-xs font-semibold text-slate-500 mb-1">Trakt Client ID</label>' +
+                    '<input id="input-trakt-client-id" type="text" value="' + esc(cfg.clientId || '') + '" placeholder="Paste Client ID from developer.trakt.tv" class="w-full px-3.5 py-2.5 rounded-xl text-xs font-mono bg-slate-100 dark:bg-trakt-elevated border border-transparent focus:border-trakt-red focus:outline-none" />' +
+                  '</div>' +
+                  '<div>' +
+                    '<label for="input-trakt-redirect" class="block text-xs font-semibold text-slate-500 mb-1">PKCE Redirect URI (optional)</label>' +
+                    '<input id="input-trakt-redirect" type="url" value="' + esc(cfg.redirectUri || '') + '" placeholder="' + esc(window.location.origin + window.location.pathname) + '" class="w-full px-3.5 py-2.5 rounded-xl text-xs font-mono bg-slate-100 dark:bg-trakt-elevated border border-transparent focus:border-trakt-red focus:outline-none" />' +
+                  '</div>' +
+                '</div>' +
+                '<div class="flex flex-wrap gap-2 pt-1">' +
+                  '<button id="btn-save-api-config" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-950">Save Credentials</button>' +
+                  '<button id="btn-start-device-auth" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-trakt-red hover:bg-red-600 text-white">Sign In (Device Code)</button>' +
+                  '<button id="btn-gen-pkce" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-violet-500/15 text-violet-600 dark:text-violet-300">Copy PKCE URL</button>' +
+                  (cfg.accessToken ? '<button id="btn-sign-out-trakt" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-red-500 bg-red-500/10">Sign Out</button>' : '') +
+                '</div>' +
+                (da
+                  ? '<div class="p-4 rounded-2xl bg-trakt-red/10 border border-trakt-red/30 space-y-1.5">' +
+                      '<p class="text-xs font-bold text-slate-900 dark:text-white">Enter this code at <a href="' + esc(da.verificationUrl) + '" target="_blank" rel="noopener" class="underline text-trakt-red">' + esc(da.verificationUrl) + '</a></p>' +
+                      '<p class="text-2xl font-black tracking-widest font-mono text-trakt-red">' + esc(da.userCode) + '</p>' +
+                      '<div class="flex items-center justify-between pt-1"><span class="text-[11px] text-slate-500">' + esc(da.status) + '</span><button id="btn-cancel-device-auth" class="text-[11px] font-bold text-slate-500 underline">Cancel</button></div>' +
+                    '</div>'
+                  : '') +
+                '<p class="text-[11px] text-slate-400">Remember to add your deployed origin under <strong>JavaScript (CORS) origins</strong> inside developer.trakt.tv.</p>' +
+              '</section>' +
+
+              '<section class="rounded-3xl p-5 sm:p-6 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border space-y-4">' +
+                '<div class="flex items-center justify-between gap-2">' +
+                  '<h2 class="font-bold text-base text-slate-900 dark:text-white">Offline Mutation Queue</h2>' +
+                  '<span class="px-2.5 py-1 rounded-full text-[10px] font-bold ' + (state.syncQueue.length ? 'bg-amber-400/20 text-amber-500' : 'bg-emerald-500/15 text-emerald-500') + '">' + state.syncQueue.length + ' queued</span>' +
+                '</div>' +
+                '<div class="flex flex-wrap gap-2">' +
+                  '<button id="btn-settings-offline" class="px-3.5 py-2 rounded-xl text-xs font-bold border ' + (state.offlineSimulated ? 'border-amber-500 bg-amber-500/15 text-amber-500' : 'border-slate-200 dark:border-trakt-border bg-slate-100 dark:bg-trakt-elevated text-slate-700 dark:text-slate-200') + '">' +
+                    (state.offlineSimulated ? '⚡ Simulated Offline: ON' : 'Simulate Offline Mode') +
+                  '</button>' +
+                  '<button id="btn-flush-queue" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white">Sync Queue Now</button>' +
+                  '<button id="btn-clear-queue" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated text-slate-600 dark:text-slate-300">Clear</button>' +
+                '</div>' +
+                '<div class="max-h-44 overflow-y-auto no-scrollbar space-y-2">' +
+                  (state.syncQueue.length === 0
+                    ? '<p class="text-xs text-slate-400 py-4 text-center">All actions synced. Flip Simulate Offline Mode and mark an episode to test queueing!</p>'
+                    : state.syncQueue.map(function (q) {
+                        return '<div class="p-2.5 rounded-xl bg-slate-50 dark:bg-trakt-elevated/70 flex items-center justify-between gap-2 text-xs">' +
+                          '<div class="min-w-0"><span class="font-bold text-trakt-red mr-1.5">' + esc(q.method) + '</span><span class="font-medium truncate">' + esc(q.label) + '</span><p class="text-[10px] font-mono text-slate-400 truncate">' + esc(q.endpoint) + '</p></div>' +
+                          '<span class="text-[10px] text-slate-400 shrink-0">' + formatRelativeTime(q.createdAt) + '</span>' +
+                        '</div>';
+                      }).join('')) +
+                '</div>' +
+                '<div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-trakt-border/60">' +
+                  '<button id="btn-export-backup" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated text-slate-700 dark:text-slate-200">Copy JSON Backup</button>' +
+                  '<button id="btn-reset-demo" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-red-500 bg-red-500/10">Reset Demo Data</button>' +
+                '</div>' +
+              '</section>' +
+            '</div>' +
+
+            '<section class="rounded-3xl p-5 sm:p-6 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border space-y-4">' +
+              '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">' +
+                '<div>' +
+                  '<h2 class="font-bold text-base text-slate-900 dark:text-white">TMDB Official Poster Artwork</h2>' +
+                  '<p class="text-xs text-slate-500 dark:text-slate-400">Fetch official movie & TV posters when online. Falls back cleanly to bespoke SVG artwork offline.</p>' +
+                '</div>' +
+                '<span class="self-start sm:self-center px-2.5 py-1 rounded-full text-[11px] font-bold ' + (cachedPosterCount > 0 ? 'bg-sky-500/15 text-sky-500' : 'bg-slate-100 dark:bg-trakt-elevated text-slate-500') + '">' + cachedPosterCount + ' cached</span>' +
+              '</div>' +
+              '<div class="flex flex-col sm:flex-row gap-2.5">' +
+                '<input id="input-tmdb-token" type="password" value="' + esc(cfg.tmdbToken || '') + '" placeholder="Paste TMDB v4 Read Access Token or v3 API Key" class="flex-1 px-3.5 py-2.5 rounded-xl text-sm bg-slate-100 dark:bg-trakt-elevated border border-transparent focus:border-sky-500 focus:outline-none font-mono" />' +
+                '<div class="flex items-center gap-2 shrink-0">' +
+                  '<button id="btn-save-tmdb" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white transition-colors">Save & Fetch Posters</button>' +
+                  '<button id="btn-clear-tmdb-cache" class="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated text-slate-600 dark:text-slate-300">Clear Cache</button>' +
+                '</div>' +
+              '</div>' +
+            '</section>' +
+
+            '<section class="rounded-3xl p-5 sm:p-6 bg-white dark:bg-trakt-surface border border-slate-200 dark:border-trakt-border space-y-4">' +
+              '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+                '<div>' +
+                  '<h2 class="font-bold text-base text-slate-900 dark:text-white">Downloadable PWA Starter Kit</h2>' +
+                  '<p class="text-xs text-slate-500 dark:text-slate-400">Zero-build folder layout ready for Vercel or Cloudflare Pages.</p>' +
+                '</div>' +
+                '<div class="flex items-center gap-2 flex-wrap">' +
+                  '<button data-download-kit="index" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-950">↓ Download index.html</button>' +
+                  '<button id="btn-open-install-modal" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-gradient-to-r from-trakt-red to-trakt-violet text-white shadow-md">Install Guide</button>' +
+                '</div>' +
+              '</div>' +
+              '<pre class="p-3.5 rounded-2xl bg-slate-950 text-slate-300 text-[11px] font-mono overflow-x-auto leading-relaxed">traktpulse-pwa/\n├── index.html          # Main app with static manifest + SW registration\n├── manifest.json       # Install metadata, crimson theme & shortcuts\n├── sw.js               # App shell, Trakt API & TMDB image cache\n├── icon.svg            # Adaptive vector icon\n├── vercel.json         # Headers for Vercel\n├── _headers            # Headers for Cloudflare Pages / Netlify\n└── README-DEPLOY.md    # Deploy steps & Trakt CORS checklist</pre>' +
+              '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">' +
+                [
+                  { title: 'manifest.json', desc: 'Standalone shell, icon link, theme & shortcuts.', dl: 'manifest', cp: 'manifest' },
+                  { title: 'sw.js', desc: 'Shell SWR, network-first API & TMDB cache.', dl: 'sw', cp: 'sw' },
+                  { title: 'icon.svg', desc: 'Adaptive vector icon referenced by manifest.', dl: 'icon', cp: 'icon' },
+                  { title: 'vercel.json', desc: 'Prevents stale SW caching on Vercel.', dl: 'vercel', cp: 'headers' },
+                  { title: '_headers', desc: 'Headers for Cloudflare Pages & Netlify.', dl: 'headers', cp: 'cf_headers' },
+                  { title: 'README-DEPLOY.md', desc: 'Layout diagram, CLI deploy & CORS guide.', dl: 'readme', cp: 'readme' }
+                ].map(function (f) {
+                  return '<div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-trakt-elevated/70 flex flex-col justify-between gap-2">' +
+                    '<div><p class="font-bold font-mono text-slate-900 dark:text-white">' + f.title + '</p><p class="text-slate-500 dark:text-slate-400 mt-1">' + f.desc + '</p></div>' +
+                    '<div class="flex items-center gap-3 pt-1"><button data-download-kit="' + f.dl + '" class="font-bold text-trakt-red hover:underline">↓ Download</button><button data-copy-kit="' + f.cp + '" class="font-semibold text-slate-600 dark:text-slate-300 hover:underline">Copy</button></div>' +
+                  '</div>';
+                }).join('') +
+              '</div>' +
+            '</section>' +
+          '</div>'
+        );
+      }
+
+      function renderCurrentView() {
+        const main = document.getElementById('app-main');
+        if (!main) return;
+        if (state.route === 'home') main.innerHTML = renderHomeView();
+        else if (state.route === 'discover') main.innerHTML = renderDiscoverView();
+        else if (state.route === 'watchlist') main.innerHTML = renderWatchlistView();
+        else if (state.route === 'calendar') main.innerHTML = renderCalendarView();
+        else if (state.route === 'stats') {
+          main.innerHTML = renderStatsView();
+          setTimeout(drawAnalyticsCharts, 20);
+        } else if (state.route === 'settings') main.innerHTML = renderSettingsView();
+        else main.innerHTML = renderHomeView();
+      }
+
+      /* =========================================================================
+         9. MODALS (DETAIL, INSTALL GUIDE, NEW LIST)
+      ========================================================================= */
+      function openDetailModal(itemId) {
+        activeDetailItemId = itemId;
+        refreshOpenDetail(itemId, true);
+      }
+
+      function refreshOpenDetail(itemId, forceOpen) {
+        const modal = document.getElementById('modal-detail');
+        const body = document.getElementById('modal-detail-body');
+        if (!modal || !body) return;
+        if (!forceOpen && (modal.classList.contains('hidden') || activeDetailItemId !== itemId)) return;
+        const item = findItem(itemId);
+        if (!item) return;
+
+        const prog = getShowProgress(item);
+        body.innerHTML =
+          '<div class="relative p-5 sm:p-6 space-y-5">' +
+            '<button id="btn-close-detail" class="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-slate-100 dark:bg-trakt-elevated text-slate-600 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center font-bold" aria-label="Close">✕</button>' +
+
+            '<div class="flex flex-col sm:flex-row gap-5">' +
+              '<div class="w-32 sm:w-40 shrink-0 mx-auto sm:mx-0">' + renderPosterArtwork(item, 'aspect-[2/3]') + '</div>' +
+              '<div class="flex-1 min-w-0 space-y-2.5 pr-6">' +
+                '<div class="flex flex-wrap items-center gap-2 text-[11px] font-bold">' +
+                  '<span class="px-2 py-0.5 rounded-md bg-trakt-red/15 text-trakt-red uppercase">' + (item.type === 'show' ? 'TV Series' : 'Movie') + '</span>' +
+                  '<span class="text-slate-500">' + esc(item.year) + ' · ' + esc(item.runtime) + ' min · ' + esc(item.network) + '</span>' +
+                '</div>' +
+                '<h2 id="detail-modal-title" class="text-2xl font-black text-slate-900 dark:text-white leading-tight">' + esc(item.title) + '</h2>' +
+                (item.tagline ? '<p class="text-xs italic text-slate-500 dark:text-slate-400">"' + esc(item.tagline) + '"</p>' : '') +
+                '<p class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">' + esc(item.overview) + '</p>' +
+                '<div class="flex flex-wrap gap-1.5 pt-1">' +
+                  (item.genres || []).map(function (g) {
+                    return '<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-trakt-elevated text-slate-600 dark:text-slate-300">' + esc(g) + '</span>';
+                  }).join('') +
+                '</div>' +
+                '<div class="flex flex-wrap gap-2 pt-2">' +
+                  '<button data-toggle-watchlist="' + esc(item.id) + '" class="px-3.5 py-2 rounded-xl text-xs font-bold ' + (item.inWatchlist ? 'bg-trakt-red text-white' : 'bg-slate-100 dark:bg-trakt-elevated text-slate-800 dark:text-slate-100') + '">' + (item.inWatchlist ? '✓ In Watchlist' : '+ Watchlist') + '</button>' +
+                  '<button data-toggle-fav="' + esc(item.id) + '" class="px-3.5 py-2 rounded-xl text-xs font-bold ' + (item.isFavorite ? 'bg-rose-500 text-white' : 'bg-slate-100 dark:bg-trakt-elevated text-slate-800 dark:text-slate-100') + '">' + (item.isFavorite ? '♥ Favorited' : '♡ Favorite') + '</button>' +
+                  (item.type === 'movie'
+                    ? '<button data-toggle-movie="' + esc(item.id) + '" class="px-3.5 py-2 rounded-xl text-xs font-bold ' + (item.watched ? 'bg-emerald-600 text-white' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400') + '">' + (item.watched ? '✓ Watched' : 'Mark Watched') + '</button>'
+                    : '<button data-scrobble="' + esc(item.id) + '" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-violet-600 text-white">▶ Check In</button>'
+                  ) +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+
+            '<div>' +
+              '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Your Rating (' + (item.userRating ? item.userRating + '/10' : 'Not rated') + ')</p>' +
+              '<div class="flex flex-wrap gap-1.5">' +
+                [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (n) {
+                  const active = item.userRating >= n;
+                  return '<button data-rate="' + esc(item.id) + ':' + n + '" class="w-8 h-8 rounded-lg text-xs font-bold transition-colors ' + (active ? 'bg-amber-400 text-slate-950' : 'bg-slate-100 dark:bg-trakt-elevated text-slate-500 hover:bg-amber-400/30') + '">' + n + '</button>';
+                }).join('') +
+              '</div>' +
+            '</div>' +
+
+            (item.type === 'show' && item.episodes.length > 0
+              ? '<div class="space-y-2.5">' +
+                  '<div class="flex items-center justify-between">' +
+                    '<h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Episodes (' + prog.watched + '/' + prog.total + ' watched)</h3>' +
+                    '<button data-complete-show="' + esc(item.id) + ':' + (prog.completed ? '0' : '1') + '" class="text-xs font-bold text-trakt-red hover:underline">' + (prog.completed ? 'Reset All' : 'Mark All Watched') + '</button>' +
+                  '</div>' +
+                  '<div class="space-y-1.5 max-h-56 overflow-y-auto no-scrollbar">' +
+                    item.episodes.map(function (ep) {
+                      return '<button data-toggle-ep="' + esc(item.id) + ':' + ep.season + ':' + ep.number + '" class="w-full p-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors ' +
+                        (ep.watched ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-trakt-elevated/70 hover:bg-slate-100 dark:hover:bg-trakt-elevated') + '">' +
+                        '<span class="truncate"><strong>S' + ep.season + 'E' + ep.number + '</strong> · ' + esc(ep.title) + '</span>' +
+                        '<span class="text-[11px] font-bold shrink-0">' + (ep.watched ? '✓ Watched' : formatShortDate(ep.airDate)) + '</span>' +
+                      '</button>';
+                    }).join('') +
+                  '</div>' +
+                '</div>'
+              : '') +
+
+            '<div>' +
+              '<label for="detail-note-input" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Personal Note</label>' +
+              '<textarea id="detail-note-input" data-note-item="' + esc(item.id) + '" rows="2" placeholder="Jot down thoughts, favorite scenes, or who recommended it..." class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-100 dark:bg-trakt-elevated border border-transparent focus:border-trakt-red focus:outline-none resize-none">' + esc(item.note || '') + '</textarea>' +
+              '<div class="flex justify-end mt-2"><button data-note-save="' + esc(item.id) + '" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-950">Save Note</button></div>' +
+            '</div>' +
+
+            '<div>' +
+              '<div class="flex items-center justify-between mb-2">' +
+                '<h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Custom Collections</h3>' +
+                '<button data-open-new-list="true" class="text-[11px] font-bold text-trakt-red hover:underline">+ New List</button>' +
+              '</div>' +
+              '<div class="flex flex-wrap gap-2">' +
+                (state.customLists.length === 0
+                  ? '<p class="text-xs text-slate-400">No custom lists yet. Click "+ New List" to create one.</p>'
+                  : state.customLists.map(function (cl) {
+                      const inList = cl.itemIds.indexOf(item.id) !== -1;
+                      return '<button data-toggle-item-list="' + esc(cl.id) + ':' + esc(item.id) + '" class="px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ' +
+                        (inList ? 'bg-violet-600 text-white shadow-sm' : 'bg-slate-100 dark:bg-trakt-elevated text-slate-600 dark:text-slate-300 hover:bg-violet-500/15 hover:text-violet-500') + '">' +
+                        (inList ? '✓ ' : '+ ') + esc(cl.name) +
+                      '</button>';
+                    }).join('')) +
+              '</div>' +
+            '</div>' +
+          '</div>';
+
+        modal.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+      }
+
+      function closeDetailModal() {
+        document.getElementById('modal-detail').classList.add('hidden');
+        activeDetailItemId = null;
+        document.body.style.overflow = '';
+      }
+
+      function openNewListModal() {
+        document.getElementById('input-new-list-name').value = '';
+        document.getElementById('input-new-list-desc').value = '';
+        document.getElementById('modal-new-list').classList.remove('hidden');
+        setTimeout(function () { document.getElementById('input-new-list-name').focus(); }, 50);
+      }
+
+      function closeNewListModal() {
+        document.getElementById('modal-new-list').classList.add('hidden');
+      }
+
+      function openInstallModal() {
+        const body = document.getElementById('modal-install-body');
+        body.innerHTML =
+          '<div class="space-y-4">' +
+            '<div class="flex items-center justify-between">' +
+              '<h2 id="install-modal-title" class="text-lg font-black text-slate-900 dark:text-white">Install TraktPulse PWA</h2>' +
+              '<button id="btn-close-install" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-trakt-elevated" aria-label="Close">✕</button>' +
+            '</div>' +
+            (deferredInstallPrompt
+              ? '<button id="btn-native-install" class="w-full py-3 rounded-2xl text-sm font-bold bg-gradient-to-r from-trakt-red to-trakt-violet text-white shadow-lg">Install App to This Device</button>'
+              : '<div class="p-3.5 rounded-2xl bg-slate-100 dark:bg-trakt-elevated text-xs text-slate-600 dark:text-slate-300 space-y-1.5">' +
+                  '<p><strong>iPhone / iPad (Safari):</strong> Tap the <strong>Share</strong> icon → <strong>Add to Home Screen</strong>.</p>' +
+                  '<p><strong>Android / Desktop (Chrome & Edge):</strong> Download the Starter Kit below, host on Vercel/Cloudflare HTTPS, then click the <strong>Install</strong> icon in the address bar.</p>' +
+                '</div>') +
+            '<div class="flex flex-wrap gap-2">' +
+              '<button data-download-kit="index" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-950">↓ index.html</button>' +
+              '<button data-download-kit="manifest" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated">↓ manifest.json</button>' +
+              '<button data-download-kit="sw" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated">↓ sw.js</button>' +
+              '<button data-download-kit="icon" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated">↓ icon.svg</button>' +
+              '<button data-download-kit="vercel" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated">↓ vercel.json</button>' +
+              '<button data-download-kit="headers" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated">↓ _headers</button>' +
+              '<button data-download-kit="readme" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-trakt-elevated">↓ README-DEPLOY.md</button>' +
+            '</div>' +
+            '<div class="space-y-1.5">' +
+              '<div class="flex items-center justify-between"><span class="text-xs font-bold uppercase tracking-wider text-slate-500">manifest.json</span><button data-copy-kit="manifest" class="text-xs font-bold text-trakt-red hover:underline">Copy</button></div>' +
+              '<pre class="p-3 rounded-xl bg-slate-950 text-slate-200 text-[11px] font-mono overflow-x-auto max-h-36 no-scrollbar">' + esc(JSON.stringify(MANIFEST_OBJECT, null, 2)) + '</pre>' +
+            '</div>' +
+            '<div class="space-y-1.5">' +
+              '<div class="flex items-center justify-between"><span class="text-xs font-bold uppercase tracking-wider text-slate-500">sw.js</span><button data-copy-kit="sw" class="text-xs font-bold text-trakt-red hover:underline">Copy</button></div>' +
+              '<pre class="p-3 rounded-xl bg-slate-950 text-slate-200 text-[11px] font-mono overflow-x-auto max-h-40 no-scrollbar">' + esc(SERVICE_WORKER_TEMPLATE) + '</pre>' +
+            '</div>' +
+          '</div>';
+        document.getElementById('modal-install').classList.remove('hidden');
+      }
+
+      function closeInstallModal() {
+        document.getElementById('modal-install').classList.add('hidden');
+      }
+
+      /* =========================================================================
+         10. EVENT DELEGATION (Synchronous handler — zero bare await bugs!)
+      ========================================================================= */
+      function bindGlobalEvents() {
+        const searchInput = document.getElementById('global-search-input');
+        if (searchInput) {
+          searchInput.addEventListener('input', function (e) {
+            state.searchQuery = e.target.value;
+            renderCurrentView();
+          });
+        }
+
+        document.addEventListener('change', function (e) {
+          if (e.target && e.target.id === 'select-watchlist-sort') {
+            state.watchlistSort = e.target.value;
+            saveState();
+            renderCurrentView();
+          }
+        });
+
+        document.addEventListener('click', function (e) {
+          const target = e.target;
+          if (!target || typeof target.closest !== 'function') return;
+
+          const navBtn = target.closest('[data-nav]');
+          if (navBtn) {
+            state.route = navBtn.dataset.nav;
+            saveState();
+            updateGlobalChrome();
+            renderCurrentView();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+          }
+
+          const openDet = target.closest('[data-open-detail]');
+          if (openDet) {
+            openDetailModal(openDet.dataset.openDetail);
+            return;
+          }
+
+          const wlBtn = target.closest('[data-toggle-watchlist]');
+          if (wlBtn) {
+            toggleWatchlist(wlBtn.dataset.toggleWatchlist);
+            return;
+          }
+
+          const favBtn = target.closest('[data-toggle-fav]');
+          if (favBtn) {
+            toggleFavorite(favBtn.dataset.toggleFav);
+            return;
+          }
+
+          const mvBtn = target.closest('[data-toggle-movie]');
+          if (mvBtn) {
+            toggleMovieWatched(mvBtn.dataset.toggleMovie);
+            return;
+          }
+
+          const epBtn = target.closest('[data-toggle-ep]');
+          if (epBtn) {
+            const parts = epBtn.dataset.toggleEp.split(':');
+            toggleEpisodeWatched(parts[0], Number(parts[1]), Number(parts[2]));
+            return;
+          }
+
+          const compBtn = target.closest('[data-complete-show]');
+          if (compBtn) {
+            const parts = compBtn.dataset.completeShow.split(':');
+            markAllEpisodesWatched(parts[0], parts[1] === '1');
+            return;
+          }
+
+          const rateBtn = target.closest('[data-rate]');
+          if (rateBtn) {
+            const parts = rateBtn.dataset.rate.split(':');
+            setUserRating(parts[0], Number(parts[1]));
+            return;
+          }
+
+          const noteSave = target.closest('[data-note-save]');
+          if (noteSave) {
+            const input = document.getElementById('detail-note-input');
+            saveItemNote(noteSave.dataset.noteSave, input ? input.value : '');
+            return;
+          }
+
+          const scrobBtn = target.closest('[data-scrobble]');
+          if (scrobBtn) {
+            startScrobble(scrobBtn.dataset.scrobble);
+            closeDetailModal();
+            return;
+          }
+
+          const dfBtn = target.closest('[data-discover-filter]');
+          if (dfBtn) {
+            state.discoverFilter = dfBtn.dataset.discoverFilter;
+            saveState();
+            renderCurrentView();
+            return;
+          }
+
+          const dgBtn = target.closest('[data-discover-genre]');
+          if (dgBtn) {
+            state.discoverGenre = dgBtn.dataset.discoverGenre;
+            saveState();
+            renderCurrentView();
+            return;
+          }
+
+          const wtBtn = target.closest('[data-watchlist-tab]');
+          if (wtBtn) {
+            state.watchlistTab = wtBtn.dataset.watchlistTab;
+            saveState();
+            renderCurrentView();
+            return;
+          }
+
+          const calBtn = target.closest('[data-cal-shift]');
+          if (calBtn) {
+            const delta = Number(calBtn.dataset.calShift);
+            state.calendarWeekOffset = delta === 0 ? 0 : state.calendarWeekOffset + delta;
+            renderCurrentView();
+            return;
+          }
+
+          const copyBtn = target.closest('[data-copy-kit]');
+          if (copyBtn) {
+            const which = copyBtn.dataset.copyKit;
+            if (which === 'manifest') copyToClipboard(JSON.stringify(MANIFEST_OBJECT, null, 2), 'Copied manifest.json!');
+            else if (which === 'sw') copyToClipboard(SERVICE_WORKER_TEMPLATE, 'Copied sw.js!');
+            else if (which === 'icon') copyToClipboard(SVG_ICON_RAW, 'Copied icon.svg!');
+            else if (which === 'headers') copyToClipboard(HEADERS_TEMPLATE, 'Copied vercel.json!');
+            else if (which === 'cf_headers') copyToClipboard(CLOUDFLARE_HEADERS_TEMPLATE, 'Copied Cloudflare _headers!');
+            else if (which === 'readme') copyToClipboard(README_DEPLOY_TEMPLATE, 'Copied README-DEPLOY.md!');
+            return;
+          }
+
+          const dlBtn = target.closest('[data-download-kit]');
+          if (dlBtn) {
+            downloadStarterFile(dlBtn.dataset.downloadKit);
+            return;
+          }
+
+          const itemListBtn = target.closest('[data-toggle-item-list]');
+          if (itemListBtn) {
+            const parts = itemListBtn.dataset.toggleItemList.split(':');
+            toggleItemInCustomList(parts[0], parts[1]);
+            return;
+          }
+
+          const delListBtn = target.closest('[data-delete-custom-list]');
+          if (delListBtn) {
+            deleteCustomList(delListBtn.dataset.deleteCustomList);
+            return;
+          }
+
+          if (target.closest('[data-open-new-list]')) {
+            openNewListModal();
+            return;
+          }
+          if (target.closest('#btn-close-new-list') || target.closest('#btn-cancel-new-list') || target.id === 'modal-new-list') {
+            closeNewListModal();
+            return;
+          }
+          if (target.closest('#btn-submit-new-list')) {
+            const nameVal = document.getElementById('input-new-list-name').value;
+            const descVal = document.getElementById('input-new-list-desc').value;
+            const created = createCustomList(nameVal, descVal);
+            if (created) {
+              closeNewListModal();
+              const detailOpen = !document.getElementById('modal-detail').classList.contains('hidden');
+              if (detailOpen && activeDetailItemId) {
+                toggleItemInCustomList(created.id, activeDetailItemId);
+              } else {
+                state.watchlistTab = 'list:' + created.id;
+                saveState();
+                renderCurrentView();
+              }
+            }
+            return;
+          }
+
+          if (target.closest('#btn-toggle-theme')) {
+            state.theme = state.theme === 'dark' ? 'light' : 'dark';
+            saveState();
+            updateGlobalChrome();
+            if (state.route === 'stats') drawAnalyticsCharts();
+            return;
+          }
+
+          if (target.closest('#btn-toggle-offline') || target.closest('#btn-settings-offline')) {
+            state.offlineSimulated = !state.offlineSimulated;
+            saveState();
+            updateGlobalChrome();
+            renderCurrentView();
+            showToast(state.offlineSimulated ? 'Simulated offline mode enabled.' : 'Back online!', state.offlineSimulated ? 'warning' : 'success');
+            return;
+          }
+
+          if (target.closest('#btn-banner-flush') || target.closest('#btn-flush-queue')) {
+            flushSyncQueue().catch(function () {});
+            return;
+          }
+
+          if (target.closest('#btn-clear-queue')) {
+            state.syncQueue = [];
+            saveState();
+            updateGlobalChrome();
+            renderCurrentView();
+            showToast('Cleared sync queue.', 'info');
+            return;
+          }
+
+          if (target.closest('#btn-header-install') || target.closest('#btn-open-install-modal')) {
+            openInstallModal();
+            return;
+          }
+          if (target.closest('#btn-close-install') || target.id === 'modal-install') {
+            closeInstallModal();
+            return;
+          }
+          if (target.closest('#btn-native-install') && deferredInstallPrompt) {
+            deferredInstallPrompt.prompt();
+            deferredInstallPrompt = null;
+            closeInstallModal();
+            return;
+          }
+
+          if (target.closest('#btn-close-detail') || target.id === 'modal-detail') {
+            closeDetailModal();
+            return;
+          }
+
+          if (target.closest('#btn-confirm-cancel') || target.id === 'modal-confirm') {
+            closeConfirm();
+            return;
+          }
+          if (target.closest('#btn-confirm-ok')) {
+            const cb = pendingConfirmCallback;
+            closeConfirm();
+            if (typeof cb === 'function') cb();
+            return;
+          }
+
+          if (target.closest('#btn-scrobble-pause') && state.scrobble) {
+            state.scrobble.paused = !state.scrobble.paused;
+            saveState();
+            renderCurrentView();
+            return;
+          }
+          if (target.closest('#btn-scrobble-finish')) {
+            stopScrobble(true);
+            return;
+          }
+          if (target.closest('#btn-scrobble-cancel')) {
+            stopScrobble(false);
+            return;
+          }
+
+          if (target.closest('#btn-fetch-live')) {
+            fetchLiveTrending().catch(function () {});
+            return;
+          }
+
+          if (target.closest('#btn-save-api-config')) {
+            state.apiConfig.host = document.getElementById('select-trakt-host').value;
+            state.apiConfig.clientId = document.getElementById('input-trakt-client-id').value.trim();
+            state.apiConfig.redirectUri = document.getElementById('input-trakt-redirect').value.trim();
+            saveState();
+            showToast('Trakt API settings saved.', 'success');
+            return;
+          }
+
+          if (target.closest('#btn-start-device-auth')) {
+            const cid = (document.getElementById('input-trakt-client-id') || {}).value;
+            if (typeof cid === 'string') state.apiConfig.clientId = cid.trim();
+            saveState();
+            startDeviceAuthFlow().catch(function () {});
+            return;
+          }
+
+          if (target.closest('#btn-cancel-device-auth')) {
+            stopDeviceAuthFlow();
+            renderCurrentView();
+            return;
+          }
+
+          if (target.closest('#btn-gen-pkce')) {
+            const cid = (document.getElementById('input-trakt-client-id') || {}).value;
+            const red = (document.getElementById('input-trakt-redirect') || {}).value;
+            if (typeof cid === 'string') state.apiConfig.clientId = cid.trim();
+            if (typeof red === 'string') state.apiConfig.redirectUri = red.trim();
+            saveState();
+            generatePkceAuthorizeUrl().catch(function () {});
+            return;
+          }
+
+          if (target.closest('#btn-sign-out-trakt')) {
+            state.apiConfig.accessToken = '';
+            state.apiConfig.refreshToken = '';
+            state.apiConfig.username = '';
+            saveState();
+            renderCurrentView();
+            showToast('Signed out of Trakt.', 'info');
+            return;
+          }
+
+          if (target.closest('#btn-save-tmdb')) {
+            const token = ((document.getElementById('input-tmdb-token') || {}).value || '').trim();
+            state.apiConfig.tmdbToken = token;
+            saveState();
+            if (token) {
+              showToast('TMDB credentials saved — fetching posters...', 'info');
+              hydrateTmdbPosters(true).catch(function () {});
+            } else {
+              showToast('Cleared TMDB key; using SVG poster artwork.', 'info');
+              renderCurrentView();
+            }
+            return;
+          }
+
+          if (target.closest('#btn-clear-tmdb-cache')) {
+            state.tmdbPosters = {};
+            saveState();
+            renderCurrentView();
+            showToast('Cleared cached TMDB posters.', 'info');
+            return;
+          }
+
+          if (target.closest('#btn-export-backup')) {
+            copyToClipboard(JSON.stringify(state, null, 2), 'Copied JSON backup to clipboard!');
+            return;
+          }
+
+          if (target.closest('#btn-reset-demo')) {
+            openConfirm(
+              'Reset demo data?',
+              'Restores the starter catalog, custom collections, and clears local watch history, queue, and saved keys.',
+              function () {
+                stopDeviceAuthFlow();
+                state = createDefaultState();
+                saveState();
+                updateGlobalChrome();
+                renderCurrentView();
+                showToast('Demo data restored.', 'success');
+              }
+            );
+          }
+        });
+
+        // Keyboard shortcuts ('/' to search, Escape closes modals)
+        document.addEventListener('keydown', function (e) {
+          const tag = document.activeElement ? document.activeElement.tagName : '';
+          if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+            e.preventDefault();
+            if (searchInput) searchInput.focus();
+          } else if (e.key === 'Escape') {
+            closeDetailModal();
+            closeInstallModal();
+            closeNewListModal();
+            closeConfirm();
+          }
+        });
+
+        window.addEventListener('online', function () { updateGlobalChrome(); showToast('Connection restored.', 'success'); });
+        window.addEventListener('offline', function () { updateGlobalChrome(); showToast('You went offline — queueing changes locally.', 'warning'); });
+        window.addEventListener('resize', function () {
+          if (state.route === 'stats') drawAnalyticsCharts();
+        });
+        window.addEventListener('beforeinstallprompt', function (e) {
+          e.preventDefault();
+          deferredInstallPrompt = e;
+        });
+      }
+
+      /* Bootstrap safely whether DOM is already parsed or still loading */
+      function initApp() {
+        try {
+          attachDynamicManifest();
+          bindGlobalEvents();
+          updateGlobalChrome();
+          renderCurrentView();
+          ensureScrobbleLoop();
+          if (state.apiConfig.tmdbToken && getEffectiveOnline()) {
+            hydrateTmdbPosters(false).catch(function () {});
+          }
+        } catch (err) {
+          const main = document.getElementById('app-main');
+          if (main) {
+            main.innerHTML = '<div class="p-6 rounded-2xl bg-red-500/10 border border-red-500/30 text-sm text-red-400">Startup error: ' + esc(err && err.message ? err.message : err) + '</div>';
+          }
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initApp);
+      } else {
+        initApp();
+      }
+    })();
+  </script>
+</body>
+</html>
